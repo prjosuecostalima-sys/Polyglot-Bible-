@@ -134,7 +134,7 @@ const FOLDED_ALIASES = (() => {
 // Abreviações extras vistas nos nomes de arquivos (Bible_de_.., Bible_fr_.., Latim, Grego vpv)
 const EXTRA = { "1tess":"1TH","2tess":"2TH","roms":"ROM","1pete":"1PE","2pete":"2PE","philim":"PHM","philem":"PHM","1joh":"1JN","2joh":"2JN","3joh":"3JN",
   "revel":"REV","colo":"COL","ephe":"EPH","phili":"PHP","gala":"GAL","hebr":"HEB","jame":"JAS","titu":"TIT","1timo":"1TI","2timo":"2TI","1cori":"1CO","2cori":"2CO",
-  "matt":"MAT","mar":"MRK","psm":"PSA","sos":"SNG","eze":"EZK","ezk":"EZK","ac":"ACT","ga":"GAL","php":"PHP","eph":"EPH","col":"COL","phm":"PHM","galat":"GAL","coloss":"COL","epistjeremia":"LJE","he":"HEB","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
+  "matt":"MAT","mar":"MRK","psm":"PSA","joe":"JOL","sos":"SNG","eze":"EZK","ezk":"EZK","ac":"ACT","ga":"GAL","php":"PHP","eph":"EPH","col":"COL","phm":"PHM","galat":"GAL","coloss":"COL","epistjeremia":"LJE","he":"HEB","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
 for (const [k, v] of Object.entries(EXTRA)) if (!EXACT_ALIASES[k]) EXACT_ALIASES[k] = v;
 
 const Books = {
@@ -244,7 +244,7 @@ const Ref = {
     if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: +x[3], end: null }; }
     // Tiago 1.19 (LGNTI_SBL)_ texto...  /  Tiago 1.11–12 (...)
     x = name.match(/^([1-3]?\s?\p{L}+)\s+(\d{1,3})\.(\d{1,3})(?:[–-](\d{1,3}))?\s*\(/u);
-    if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: +x[3], end: num(x[4]) }; }
+    if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: x[4] ? +x[4] : +x[3], end: null }; } // "1.11–12 … 12 Μακάριος" = v. 12
     // Hebrew Bible Chapter By: 38-1Chron_06, 07-Daniel_2_4-49
     x = name.match(/^\d{2}-([1-3]?[A-Za-z ]+?)_(\d{1,3})(?:_(\d+)-(\d+))?$/);
     if (x) { const c = Ref.codeLoose(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null, from: num(x[3]), to: num(x[4]) }; }
