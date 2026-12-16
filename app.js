@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.2";
+const VERSION = "web 1.3";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -669,7 +669,9 @@ function renderChapters(v) {
     <div class="row" style="margin-top:8px"><button class="grow" id="impFolder">📁 Importar pasta</button><button class="grow" id="impFiles">🎵 Arquivos ou .zip</button></div>
     <div class="muted small" style="margin-top:6px">${nAudio} áudios em ${LANG[lang].pt}. Os áudios ficam guardados no iPhone.</div>
   </div>
-  ${unknown.length ? `<div class="card"><h2>⚠️ ${unknown.length} arquivos sem referência</h2><ul class="list">${unknown.slice(0, 30).map(t => `<li><div class="t">${esc(t.name)}<div class="sub">${esc(t.path)}</div></div><button data-fix="${t.id}">Corrigir</button></li>`).join("")}</ul></div>` : ""}
+  ${unknown.length ? `<div class="card"><h2>⚠️ ${unknown.length} arquivos sem referência</h2>
+    <p class="muted small">O app não achou livro/capítulo no nome. Se forem áudios sem uso, apague todos; se não, corrija um por um.</p>
+    <button class="danger" id="rmUnknown" style="width:100%;margin-bottom:6px">Apagar os ${unknown.length} do app</button><ul class="list">${unknown.slice(0, 30).map(t => `<li><div class="t">${esc(t.name)}<div class="sub">${esc(t.path)}</div></div><button data-fix="${t.id}">Corrigir</button></li>`).join("")}</ul></div>` : ""}
   <div class="card"><ul class="list">${list.slice(0, 400).map(x => {
     const a = chapterAudio(lang, x.key), r = difficultyRank(lang, x.key);
     const playingNow = P.passage && P.passage.lang === lang && P.passage.book === x.book && P.passage.chapter === x.chapter;
@@ -683,6 +685,13 @@ function renderChapters(v) {
   $("#impFolder").onclick = () => { S.importLang = lang; $("#pickFolder").click(); };
   $("#impFiles").onclick = () => { S.importLang = lang; $("#pickFiles").click(); };
   v.querySelectorAll("[data-k]").forEach(li => li.onclick = () => { const [b, c] = li.dataset.k.split("."); S.view = { lang, book: b, chapter: +c }; S.rangeStart = null; setTab("study"); });
+  const rmU = $("#rmUnknown");
+  if (rmU) rmU.onclick = async () => {
+    if (!confirm(`Apagar ${unknown.length} arquivos sem referência de ${LANG[lang].pt} deste app? Os originais no iCloud/Dropbox não são afetados.`)) return;
+    const ids = unknown.map(t => t.id);
+    for (let i = 0; i < ids.length; i += 200) await DB.deleteTracks(ids.slice(i, i + 200));
+    const set = new Set(ids); S.tracks = S.tracks.filter(t => !set.has(t.id)); buildLib(); render(); toast(`${ids.length} arquivos apagados.`);
+  };
   v.querySelectorAll("[data-fix]").forEach(b => b.onclick = async () => {
     const t = S.tracks.find(x => x.id === b.dataset.fix);
     const ans = prompt(`Referência de "${t.name}" (ex.: Jo 3 para capítulo, Jo 3:16 para versículo):`); if (!ans) return;
