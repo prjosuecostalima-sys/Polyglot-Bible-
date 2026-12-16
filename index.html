@@ -1,2 +1,38 @@
-<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Polyglot Bible Studio</title></head>
-<body style="background:#0f1115;color:#eee;font-family:-apple-system,sans-serif;padding:40px;text-align:center"><h1>Polyglot Bible Studio</h1><p>Em construção.</p></body></html>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Polyglot">
+<meta name="theme-color" content="#0f1115">
+<title>Polyglot Bible Studio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"><h1 id="title">Polyglot</h1><span id="langBadge"></span></header>
+<main id="view"></main>
+<div id="mini" hidden></div>
+<nav id="tabs">
+  <button data-tab="study">📖<span>Estudo</span></button>
+  <button data-tab="chapters">📚<span>Capítulos</span></button>
+  <button data-tab="playlists">🎵<span>Playlists</span></button>
+  <button data-tab="settings">⚙️<span>Ajustes</span></button>
+</nav>
+<div id="sheet" hidden></div>
+<div id="car" hidden></div>
+<div id="toast" hidden></div>
+<input type="file" id="pickFiles" multiple accept="audio/*,.mp3,.m4a,.wav,.aac,.flac" hidden>
+<input type="file" id="pickFolder" webkitdirectory multiple hidden>
+<input type="file" id="pickText" accept=".json,.txt,application/json,text/plain" hidden>
+<input type="file" id="pickBackup" accept=".json,application/json" hidden>
+<script src="books.js"></script>
+<script src="db.js"></script>
+<script src="align.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

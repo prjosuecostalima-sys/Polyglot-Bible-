@@ -62,7 +62,7 @@ def find_pauses(db, min_len=0.12):
     return pauses, onset, offset
 
 
-def dp(cands, strength, onset, offset, L, rate, p0=0.35, w_len=1.0, w_pause=1.2, intro_max=14.0, intro_cost=0.6):
+def dp(cands, strength, onset, offset, L, rate, p0=0.2, w_len=4.0, w_pause=0.75, intro_max=14.0, intro_cost=0.6):
     """cands: tempos candidatos (s). Retorna índices escolhidos para cada versículo."""
     N = len(L)
     t = np.concatenate([[onset], cands])
@@ -107,13 +107,13 @@ def align(path, verse_lengths, audio=None):
         for l in L:
             out.append(onset + (offset - onset) * acc / tot); acc += l
         return out, {"pauses": 0}
-    cands = np.array([p[0] - 0.05 for p in pauses])
+    cands = np.array([p[0] - 0.5 * p[1] for p in pauses])  # meio da pausa
     strength = np.array([p[1] * (0.5 + min(p[2], 1.0)) for p in pauses])
-    rate = max(0.02, (offset - onset - 0.35 * len(L)) / sum(L))
+    rate = max(0.02, (offset - onset - 0.2 * len(L)) / sum(L))
     times, c = dp(cands, strength, onset, offset, L, rate)
     # segunda passada com a velocidade de leitura medida a partir da primeira
     spoken = offset - times[0]
-    rate2 = max(0.02, (spoken - 0.35 * len(L)) / sum(L))
+    rate2 = max(0.02, (spoken - 0.2 * len(L)) / sum(L))
     times, c = dp(cands, strength, onset, offset, L, rate2)
     return [round(v, 2) for v in times], {"pauses": len(pauses), "cost": round(c, 2), "rate": round(rate2, 4),
                                            "duration": round(len(x) / sr, 1)}
