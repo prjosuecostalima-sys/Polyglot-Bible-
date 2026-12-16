@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.0";
+const VERSION = "web 1.1";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -27,7 +27,7 @@ function toast(msg, ms = 2600) { const t = $("#toast"); t.textContent = msg; t.h
 // ---------- Estado ----------
 const S = {
   tab: "study",
-  settings: { lang: "Greek", order: "bible", repeats: 1, speed: 1, gap: 0, autoAdvance: true, showTr: true, textSize: 22, editions: {}, collections: {}, carText: true, book: "" },
+  settings: { lang: "Greek", order: "bible", repeats: 1, speed: 1, gap: 0, autoAdvance: true, showTr: true, textSize: 22, editions: {}, collections: {}, carText: true, book: "", mode: "chapter" },
   tracks: [], lib: {}, userEditions: [], index: {}, difficulty: {}, autoTimes: {},
   texts: {}, loadingTexts: {}, playlists: [], marks: {}, times: {},
   view: null,      // passagem aberta: {lang, book, chapter, start, end}
@@ -358,7 +358,14 @@ function stepVerse(d) {
     }
     if (P.kind === "chapter") { audio.currentTime = Math.max(0, audio.currentTime + d * 10); return; }
   }
-  const avail = versesAvailable(); const cur = P.passage.start;
+  const avail = versesAvailable();
+  if (P.passage.end !== P.passage.start) { // trecho: anda um bloco do mesmo tamanho
+    const len = P.passage.end - P.passage.start + 1, max = avail.length ? avail[avail.length - 1] : P.passage.end;
+    let a = d > 0 ? P.passage.end + 1 : Math.max(1, P.passage.start - len);
+    if (a > max) { const n = neighborChapter(1); if (n) openPassage(P.passage.lang, n.book, n.chapter, 1, Math.min(len, 999), { autoplay: true }); return; }
+    openPassage(P.passage.lang, P.passage.book, P.passage.chapter, a, Math.min(max, a + len - 1), { autoplay: true }); return;
+  }
+  const cur = P.passage.start;
   const nv = avail.find(v => d > 0 ? v > cur : false) ?? (d < 0 ? [...avail].reverse().find(v => v < cur) : null);
   if (nv == null) { if (d > 0) { const n = neighborChapter(1); if (n) openPassage(P.passage.lang, n.book, n.chapter, 1, 1, { autoplay: true }); } return; }
   openPassage(P.passage.lang, P.passage.book, P.passage.chapter, nv, nv, { autoplay: true, playlist: null });
@@ -435,68 +442,143 @@ function render() {
   renderMini();
 }
 
+// Botões de idioma: sempre visíveis. Trocar de idioma mantém o mesmo trecho.
+const LANG_SHORT = { Greek: "Grego", Hebrew: "Hebr.", Latin: "Latim", German: "Alem.", French: "Franc.", Spanish: "Esp.", English: "Ingl." };
+function langChips(cur) {
+  return `<div class="chips langs">${LANGS.map(l => {
+    const n = S.tracks.filter(t => t.lang === l.id).length;
+    return `<button class="chip${l.id === cur ? " on" : ""}${n ? "" : " noaudio"}" data-lang="${l.id}">${LANG_SHORT[l.id]}</button>`;
+  }).join("")}</div>`;
+}
+function bindLangChips(root, onPick) { root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => onPick(b.dataset.lang)); }
+function switchLang(lang) {
+  S.settings.lang = lang; S.settings.book = ""; saveSettings();
+  if (S.view) {
+    const p = P.passage && P.passage.book === S.view.book && P.passage.chapter === S.view.chapter ? P.passage : null;
+    const wasPlaying = !audio.paused;
+    if (p) {
+      const mode = S.settings.mode;
+      if (mode === "chapter") openPassage(lang, p.book, p.chapter, null, null, { autoplay: wasPlaying, from: P.verse });
+      else openPassage(lang, p.book, p.chapter, p.start, p.end, { autoplay: wasPlaying });
+    } else { S.view.lang = lang; render(); }
+  } else render();
+  toast(LANG[lang].pt);
+}
+
+// Modo de repetição: capítulo inteiro, um versículo ou um trecho (do versículo X ao Y)
+function setMode(mode) {
+  S.settings.mode = mode; S.rangeStart = null; saveSettings();
+  const p = P.passage;
+  if (p && S.view && p.book === S.view.book && p.chapter === S.view.chapter) {
+    const v = P.verse || 1, playing = !audio.paused;
+    if (mode === "chapter") openPassage(p.lang, p.book, p.chapter, null, null, { autoplay: playing, from: v });
+    else if (mode === "verse") openPassage(p.lang, p.book, p.chapter, v, v, { autoplay: playing });
+    else { pause(); render(); toast("Toque no primeiro e depois no último versículo do trecho.", 4000); }
+  } else { render(); if (mode === "range") toast("Toque no primeiro e depois no último versículo do trecho.", 4000); }
+}
+function tapVerse(n) {
+  const { lang, book, chapter } = S.view, mode = S.settings.mode;
+  const p = P.passage && P.passage.lang === lang && P.passage.book === book && P.passage.chapter === chapter ? P.passage : null;
+  S.noScroll = true; setTimeout(() => S.noScroll = false, 800);
+  if (mode === "verse") { openPassage(lang, book, chapter, n, n, { autoplay: true }); return; }
+  if (mode === "range") {
+    if (S.rangeStart == null) { S.rangeStart = n; pause(); render(); toast(`Início: v. ${n}. Agora toque no último versículo.`, 4000); return; }
+    const a = Math.min(S.rangeStart, n), b = Math.max(S.rangeStart, n); S.rangeStart = null;
+    openPassage(lang, book, chapter, a, b, { autoplay: true }); return;
+  }
+  // capítulo: tocar a partir deste versículo
+  if (P.kind === "chapter" && p && p.whole && P.times && P.times[n] != null) { audio.currentTime = Math.max(0, P.times[n] - 0.15); P.verse = n; onVerseChange(); play(); return; }
+  openPassage(lang, book, chapter, null, null, { autoplay: true, from: n });
+}
+function statusLine(p) {
+  if (S.settings.mode === "range" && S.rangeStart) return `Trecho começa no v. ${S.rangeStart} — agora toque no último versículo`;
+  if (!p) return "Toque num versículo para começar";
+  const reps = S.settings.repeats, r = reps === 1 ? "" : ` · vez ${P.repeatCount + 1} de ${reps || "∞"}`;
+  const what = p.whole ? `capítulo ${p.chapter} (agora no v. ${P.verse})` : p.start === p.end ? `versículo ${p.start}` : `versículos ${p.start} a ${p.end}`;
+  return (audio.paused && !P.gapTimer ? "Pronto: " : "Tocando: ") + what + r;
+}
+
 function renderStudy(v) {
   $("#title").textContent = "Estudo";
+  const lang = S.view ? S.view.lang : S.settings.lang;
   if (!S.view) {
-    v.innerHTML = `<div class="card"><h2>Bem-vindo</h2><p class="muted">Escolha um capítulo na aba <b>Capítulos</b>. Para ouvir, importe os áudios do seu iCloud (aba Capítulos → Importar). Os textos já estão aqui.</p>
-      <button class="primary" onclick="setTab('chapters')">Escolher capítulo</button></div>`; return;
+    v.innerHTML = `${langChips(lang)}<div class="card"><h2>Bem-vindo</h2><p class="muted">Escolha um capítulo na aba <b>Capítulos</b>. Para ouvir, importe os áudios do seu iCloud (aba Capítulos → Importar). Os textos já estão aqui.</p>
+      <button class="primary" onclick="setTab('chapters')">Escolher capítulo</button></div>`;
+    bindLangChips(v, switchLang); return;
   }
-  const { lang, book, chapter } = S.view, key = book + "." + chapter;
+  const { book, chapter } = S.view, key = book + "." + chapter;
   const ed = editionFor(lang, book), vv = versesOf(ed, key);
   const tr = lang !== "English" && S.settings.showTr ? translationEdition(book) : null, tvv = tr ? versesOf(tr, key) : null;
   const trMap = tvv ? Object.fromEntries(tvv) : {};
+  if (ed && !S.texts[ed.id]) loadEdition(ed.id).then(() => S.tab === "study" && render()).catch(() => toast("Não consegui carregar o texto (sem internet?)."));
+  if (tr && !S.texts[tr.id]) loadEdition(tr.id).then(() => S.tab === "study" && render()).catch(() => {});
   const a = chapterAudio(lang, key);
   const p = P.passage && P.passage.book === book && P.passage.chapter === chapter && P.passage.lang === lang ? P.passage : null;
-  const sel = p && !p.whole ? [p.start, p.end] : null;
+  const sel = p && !p.whole ? [p.start, p.end] : S.rangeStart ? [S.rangeStart, S.rangeStart] : null;
   const rtl = LANG[lang].rtl, cls = rtl ? "rtl" : lang === "Greek" ? "greek" : "";
-  const modeLabel = !p ? "" : p.whole ? "Capítulo inteiro" : p.start === p.end ? "Versículo " + p.start : `Versículos ${p.start}–${p.end}`;
-  const syncNote = a && a.kind === "chapter" ? (a.files.length > 1 ? `<div class="warn">Capítulo em ${a.files.length} partes: sem acompanhamento por versículo.</div>` : (P.times || !p ? "" : `<div class="warn">Versículos ainda não sincronizados — toque num versículo para sincronizar.</div>`)) : "";
+  const mode = S.settings.mode, reps = S.settings.repeats;
+  const syncNote = a && a.kind === "chapter" && a.files.length > 1 ? `<div class="warn">Capítulo em ${a.files.length} partes: sem acompanhamento por versículo.</div>` : "";
   v.innerHTML = `
+  <div class="stickybar">
+    ${langChips(lang)}
+    <div class="row" style="gap:6px">
+      <div class="seg grow" id="mode">
+        <button data-m="chapter" class="${mode === "chapter" ? "on" : ""}">Capítulo</button>
+        <button data-m="verse" class="${mode === "verse" ? "on" : ""}">Versículo</button>
+        <button data-m="range" class="${mode === "range" ? "on" : ""}">Trecho</button>
+      </div>
+      <select id="repSel" class="repsel">${[[1, "1×"], [3, "3×"], [5, "5×"], [10, "10×"], [0, "∞"]].map(([n, l]) => `<option value="${n}"${n === reps ? " selected" : ""}>🔁 ${l}</option>`).join("")}</select>
+    </div>
+    <div class="status" id="status">${esc(statusLine(p))}</div>
+  </div>
   <div class="card">
-    <div class="passage"><span class="big">${esc(Books.abbr(book))} ${chapter}</span><span class="muted grow">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}${ed ? " · " + esc(ed.name) : ""}</span></div>
-    <div class="muted">${a ? (a.kind === "verses" ? `🔊 ${a.verses.length} arquivos por versículo` : `🔊 áudio por capítulo`) : "Sem áudio importado"}${p ? " · " + modeLabel : ""}</div>
+    <div class="passage"><span class="big">${esc(Books.abbr(book))} ${chapter}</span><span class="muted grow">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</span>
+      <button class="ghost" onclick="setTab('chapters')">Trocar</button></div>
+    <div class="muted small">${a ? (a.kind === "verses" ? `🔊 áudio por versículo` : `🔊 áudio por capítulo`) : "⚠️ Sem áudio importado neste idioma"}${ed ? " · " + esc(ed.name) : ""}</div>
     ${syncNote}
     <div id="ctl"></div>
     <div class="row" style="margin-top:8px;flex-wrap:wrap">
-      <button onclick="openPicker('${lang}','${book}',${chapter})">Versículos…</button>
       <button onclick="openCar()">🚗 Carro</button>
-      <button onclick="addToPlaylist({lang:'${lang}',book:'${book}',chapter:${chapter},start:${sel ? sel[0] : null},end:${sel ? sel[1] : null}})">+ Playlist</button>
-      ${a && a.kind === "chapter" && a.files.length === 1 ? `<button onclick="markNext()" title="Marca agora o início do próximo versículo">⏱ Marcar v. seguinte</button><button onclick="resync()">↻ Sincronizar</button>` : ""}
+      <button onclick="addToPlaylist({lang:'${lang}',book:'${book}',chapter:${chapter},start:${p && !p.whole ? p.start : null},end:${p && !p.whole ? p.end : null}})">+ Playlist</button>
+      ${a && a.kind === "chapter" && a.files.length === 1 ? `<button onclick="markNext()">⏱ Marcar v. seguinte</button><button onclick="resync()">↻ Sincronizar</button>` : ""}
     </div>
   </div>
+  <div class="muted small" style="margin:4px 4px 0">${mode === "chapter" ? "Toque num versículo para tocar o capítulo a partir dele." : mode === "verse" ? "Toque no versículo que quer repetir." : "Toque no primeiro e depois no último versículo do trecho."}</div>
   <div class="verses ${cls}" style="--text-size:${S.settings.textSize}px">
-    ${vv ? vv.map(([n, t]) => `<div class="v${P.passage && p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${esc(t)}${trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""}</div>`).join("")
+    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${esc(t)}${trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""}</div>`).join("")
       : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (book && !Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
   </div>`;
-  v.querySelectorAll(".v").forEach(el => el.onclick = () => {
-    const n = +el.dataset.v;
-    if (P.kind === "chapter" && p && p.whole && P.times && P.times[n] != null) { audio.currentTime = Math.max(0, P.times[n] - 0.15); P.verse = n; onVerseChange(); play(); return; }
-    S.noScroll = true; setTimeout(() => S.noScroll = false, 800);
-    openPassage(lang, book, chapter, null, null, { autoplay: true, from: n });
-  });
+  bindLangChips(v, switchLang);
+  v.querySelectorAll("[data-m]").forEach(b => b.onclick = () => setMode(b.dataset.m));
+  $("#repSel").onchange = e => { S.settings.repeats = +e.target.value; P.repeatCount = 0; saveSettings(); updateStatus(); renderCar(); };
+  v.querySelectorAll(".v").forEach(el => el.onclick = () => tapVerse(+el.dataset.v));
   renderControls();
+}
+function updateStatus() {
+  const s = $("#status"); if (!s || !S.view) return;
+  const p = P.passage && P.passage.book === S.view.book && P.passage.chapter === S.view.chapter && P.passage.lang === S.view.lang ? P.passage : null;
+  s.textContent = statusLine(p);
 }
 async function resync() { const a = P.items && P.items[0]; if (P.kind !== "chapter" || !a) return; toast("Sincronizando…", 8000); P.times = await syncTrack(a); toast("Sincronizado."); render(); }
 
 function renderControls() {
-  const c = $("#ctl"); if (!c) { renderMini(); renderCar(); return; }
+  const c = $("#ctl"); updateStatus();
+  if (!c) { renderMini(); renderCar(); return; }
   const playing = !audio.paused || !!P.gapTimer;
-  const reps = S.settings.repeats;
   c.innerHTML = `
     <input type="range" class="progress" id="prog" min="0" max="${audio.duration || 0}" step="0.1" value="${audio.currentTime || 0}">
-    <div class="row muted small"><span id="tcur">${fmt(audio.currentTime)}</span><span class="grow"></span>${P.repeatCount && reps !== 1 ? `<span style="color:var(--orange)">repetição ${P.repeatCount + 1}/${reps || "∞"}</span><span class="grow"></span>` : ""}<span>${fmt(audio.duration)}</span></div>
+    <div class="row muted small"><span id="tcur">${fmt(audio.currentTime)}</span><span class="grow"></span><span>${fmt(audio.duration)}</span></div>
     <div class="controls">
-      <button onclick="stepChapter(-1)">⏮</button><button onclick="stepVerse(-1)">◀︎</button>
+      <button onclick="stepChapter(-1)" aria-label="Capítulo anterior">⏮</button><button onclick="stepVerse(-1)" aria-label="Versículo anterior">◀︎</button>
       <button class="play" onclick="toggle()">${playing ? "❚❚" : "▶︎"}</button>
-      <button onclick="stepVerse(1)">▶︎▶︎</button><button onclick="stepChapter(1)">⏭</button>
+      <button onclick="stepVerse(1)" aria-label="Próximo versículo">▶︎</button><button onclick="stepChapter(1)" aria-label="Próximo capítulo">⏭</button>
     </div>
-    <div class="opts">
-      <select id="oRep">${[[1, "1×"], [2, "2×"], [3, "3×"], [5, "5×"], [10, "10×"], [0, "∞"]].map(([v, l]) => `<option value="${v}"${v === reps ? " selected" : ""}>🔁 ${l}</option>`).join("")}</select>
-      <select id="oSpeed">${[0.6, 0.75, 0.85, 1, 1.15, 1.25, 1.5].map(v => `<option value="${v}"${v === S.settings.speed ? " selected" : ""}>${v}×</option>`).join("")}</select>
-      <select id="oGap">${[0, 1, 2, 3, 5].map(v => `<option value="${v}"${v === S.settings.gap ? " selected" : ""}>pausa ${v}s</option>`).join("")}</select>
+    <div class="row muted small" style="justify-content:space-between;margin-top:2px"><span>cap.</span><span>versículo</span><span></span><span>versículo</span><span>cap.</span></div>
+    <div class="opts" style="grid-template-columns:1fr 1fr">
+      <select id="oSpeed">${[0.6, 0.75, 0.85, 1, 1.15, 1.25, 1.5].map(v => `<option value="${v}"${v === S.settings.speed ? " selected" : ""}>Velocidade ${v}×</option>`).join("")}</select>
+      <select id="oGap">${[0, 1, 2, 3, 5].map(v => `<option value="${v}"${v === S.settings.gap ? " selected" : ""}>Pausa: ${v}s</option>`).join("")}</select>
     </div>`;
   $("#prog").oninput = e => seekTo(+e.target.value);
-  $("#oRep").onchange = e => { S.settings.repeats = +e.target.value; P.repeatCount = 0; saveSettings(); renderControls(); };
   $("#oSpeed").onchange = e => { S.settings.speed = +e.target.value; audio.playbackRate = S.settings.speed; saveSettings(); };
   $("#oGap").onchange = e => { S.settings.gap = +e.target.value; saveSettings(); };
   renderMini(); renderCar();
@@ -506,6 +588,7 @@ function updateProgress() {
   const tc = $("#tcur"); if (tc) tc.textContent = fmt(audio.currentTime);
 }
 function renderMini() {
+  updateStatus();
   const m = $("#mini");
   if (!P.passage || !P.kind) { m.hidden = true; return; }
   m.hidden = false;
@@ -555,8 +638,8 @@ function renderChapters(v) {
   const nAudio = S.tracks.filter(t => t.lang === lang).length;
   v.innerHTML = `
   <div class="card">
-    <div class="row"><select id="cLang" class="grow">${LANGS.map(l => `<option value="${l.id}"${l.id === lang ? " selected" : ""}>${l.pt}</option>`).join("")}</select>
-      <select id="cOrder" class="grow"><option value="bible">Ordem bíblica</option><option value="difficulty"${S.settings.order === "difficulty" ? " selected" : ""}>Por dificuldade</option></select></div>
+    ${langChips(lang)}
+    <div class="row"><select id="cOrder" class="grow"><option value="bible">Ordem bíblica</option><option value="difficulty"${S.settings.order === "difficulty" ? " selected" : ""}>Por dificuldade</option></select></div>
     <div class="row" style="margin-top:8px"><select id="cBook" class="grow"><option value="">Todos os livros</option>${books.map(b => `<option value="${b}"${b === S.settings.book ? " selected" : ""}>${esc(Books.name(b))}</option>`).join("")}</select></div>
     <input type="search" id="cSearch" placeholder="Buscar: Jo 3, Gn 1:26, Salmos…" value="${esc(S.filter)}" style="margin-top:8px">
     <div class="row" style="margin-top:8px"><button class="grow" id="impFolder">📁 Importar pasta</button><button class="grow" id="impFiles">🎵 Importar arquivos</button></div>
@@ -568,14 +651,14 @@ function renderChapters(v) {
     const playingNow = P.passage && P.passage.lang === lang && P.passage.book === x.book && P.passage.chapter === x.chapter;
     return `<li data-k="${x.key}"><div class="t"><b>${esc(Books.name(x.book))} ${x.chapter}</b>${playingNow ? " 🔊" : ""}</div>${r ? `<span class="tag rank">#${r}</span>` : ""}${a ? `<span class="tag audio">${a.kind === "verses" ? "vers." : "cap."}</span>` : ""}</li>`;
   }).join("")}${list.length > 400 ? `<li class="muted">… mais ${list.length - 400}. Use a busca ou escolha um livro.</li>` : ""}</ul></div>`;
-  $("#cLang").onchange = e => { S.settings.lang = e.target.value; S.settings.book = ""; saveSettings(); render(); };
+  bindLangChips(v, l => { S.settings.lang = l; S.settings.book = ""; if (S.view) S.view.lang = l; saveSettings(); render(); });
   $("#cOrder").onchange = e => { S.settings.order = e.target.value; saveSettings(); render(); };
   $("#cBook").onchange = e => { S.settings.book = e.target.value; saveSettings(); render(); };
   const s = $("#cSearch"); s.oninput = e => { S.filter = e.target.value; clearTimeout(s.h); s.h = setTimeout(() => { renderChapters(v); const n = $("#cSearch"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 350); };
   s.onkeydown = e => { if (e.key === "Enter" && parsed) { setTab("study"); openPassage(lang, parsed.book, parsed.chapter, parsed.verse, parsed.end || parsed.verse, { autoplay: true }); } };
   $("#impFolder").onclick = () => { S.importLang = lang; $("#pickFolder").click(); };
   $("#impFiles").onclick = () => { S.importLang = lang; $("#pickFiles").click(); };
-  v.querySelectorAll("[data-k]").forEach(li => li.onclick = () => { const [b, c] = li.dataset.k.split("."); S.view = { lang, book: b, chapter: +c }; openPicker(lang, b, +c); });
+  v.querySelectorAll("[data-k]").forEach(li => li.onclick = () => { const [b, c] = li.dataset.k.split("."); S.view = { lang, book: b, chapter: +c }; S.rangeStart = null; setTab("study"); });
   v.querySelectorAll("[data-fix]").forEach(b => b.onclick = async () => {
     const t = S.tracks.find(x => x.id === b.dataset.fix);
     const ans = prompt(`Referência de "${t.name}" (ex.: Jo 3 para capítulo, Jo 3:16 para versículo):`); if (!ans) return;
@@ -731,14 +814,10 @@ function renderCar() {
     <div class="carTop"><span>${p ? esc(LANG[p.lang].pt) : ""}${reps !== 1 ? ` · <span style="color:var(--orange)">${P.repeatCount + 1}/${reps || "∞"}</span>` : ""}</span><button onclick="closeCar()">✕</button></div>
     <div class="carRef"><div class="r">${esc(curRef())}</div>${vt ? `<div class="vt${p && LANG[p.lang].rtl ? " rtl" : ""}">${esc(vt)}</div>` : ""}</div>
     <div class="carBtns"><button onclick="stepVerse(-1)">⏮</button><button class="play" onclick="toggle()">${!audio.paused || P.gapTimer ? "❚❚" : "▶︎"}</button><button onclick="stepVerse(1)">⏭</button></div>
-    <div class="carSmall"><button onclick="stepChapter(-1)">Cap. ←</button><button onclick="cycleRepeat()">🔁 ${reps === 0 ? "∞" : reps + "×"}</button><button onclick="toggleMode()">${p && !p.whole ? "Versículo" : "Capítulo"}</button><button onclick="stepChapter(1)">Cap. →</button></div>`;
+    <div class="carSmall"><button onclick="stepChapter(-1)">Cap. ←</button><button onclick="cycleRepeat()">🔁 ${reps === 0 ? "∞" : reps + "×"}</button><button onclick="toggleMode()">${S.settings.mode === "chapter" ? "Capítulo" : S.settings.mode === "verse" ? "Versículo" : "Trecho"}</button><button onclick="stepChapter(1)">Cap. →</button></div>`;
 }
 function cycleRepeat() { const o = [1, 3, 5, 10, 0]; S.settings.repeats = o[(o.indexOf(S.settings.repeats) + 1) % o.length]; P.repeatCount = 0; saveSettings(); renderCar(); renderControls(); }
-function toggleMode() {
-  const p = P.passage; if (!p) return;
-  if (p.whole) openPassage(p.lang, p.book, p.chapter, P.verse, P.verse, { autoplay: !audio.paused });
-  else openPassage(p.lang, p.book, p.chapter, null, null, { autoplay: !audio.paused, from: p.start });
-}
+function toggleMode() { setMode(S.settings.mode === "chapter" ? "verse" : "chapter"); setTimeout(renderCar, 300); }
 
 // ---------- Início ----------
 async function boot() {
