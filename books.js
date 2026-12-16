@@ -134,7 +134,7 @@ const FOLDED_ALIASES = (() => {
 // Abreviações extras vistas nos nomes de arquivos (Bible_de_.., Bible_fr_.., Latim, Grego vpv)
 const EXTRA = { "1tess":"1TH","2tess":"2TH","roms":"ROM","1pete":"1PE","2pete":"2PE","philim":"PHM","philem":"PHM","1joh":"1JN","2joh":"2JN","3joh":"3JN",
   "revel":"REV","colo":"COL","ephe":"EPH","phili":"PHP","gala":"GAL","hebr":"HEB","jame":"JAS","titu":"TIT","1timo":"1TI","2timo":"2TI","1cori":"1CO","2cori":"2CO",
-  "matt":"MAT","mar":"MRK","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
+  "matt":"MAT","mar":"MRK","psm":"PSA","galat":"GAL","coloss":"COL","epistjeremia":"LJE","he":"HEB","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
 for (const [k, v] of Object.entries(EXTRA)) if (!EXACT_ALIASES[k]) EXACT_ALIASES[k] = v;
 
 const Books = {
@@ -152,6 +152,14 @@ const Books = {
     s = s.replace(/^(san|saint|st)\s+/, "");
     s = s.replace(/[^\p{L}\p{N}]/gu, "");
     return s;
+  },
+  // "galat" -> GAL, "jame" -> JAS: começo único do nome em inglês ou português
+  prefix(name) {
+    const n = fold(Books.normalize(name));
+    if (n.length < 3) return null;
+    const hits = new Set();
+    for (const r of BOOK_ROWS) for (const nm of [r[1], r[2]]) if (fold(Books.normalize(nm)).startsWith(n)) hits.add(r[0]);
+    return hits.size === 1 ? [...hits][0] : null;
   },
   code(name) {
     const n = Books.normalize(name);
@@ -195,7 +203,7 @@ const Ref = {
     const r = Ref.fromTitle(title);
     if (r) return r;
     // "7", "019", "Genesis 1 (11)" -> capítulo; livro vem da pasta
-    let m = title.match(/^(\d{1,3})$/) || title.match(/\((\d{1,3})\)$/);
+    let m = title.match(/^(\d{1,3})$/) || title.match(/\((\d{1,3})\)$/) || title.match(/^[A-Za-z]{1,4}[_ ]?(\d{1,3})$/);
     if (m) { const b = Ref.bookFromFolders(parts); if (b) return { book: b, chapter: +m[1], verse: null, end: null }; }
     return null;
   },
@@ -209,23 +217,35 @@ const Ref = {
   },
   // Abreviação com sufixo de língua: "Mtgr26", "Neal", "2ti04l"
   codeLoose(t) {
-    const c = Books.code(t); if (c) return c;
-    const m = t.match(/^(.*?)(gr|grego|hb|heb|al|fr|in|lt|es|l)$/i);
-    return m && m[1] ? Books.code(m[1]) : null;
+    const c = Books.code(t) || Books.prefix(t); if (c) return c;
+    let m = t.match(/^(.*?)(gr|grego|hb|heb|al|fr|in|lt|es|l)$/i);
+    if (m && m[1]) { const c2 = Books.code(m[1]) || Books.prefix(m[1]); if (c2) return c2; }
+    m = t.match(/^(gr|hb)(.+)$/i);
+    if (m) return Books.code(m[2]);
+    return null;
   },
   // Nome de arquivo de áudio -> livro, capítulo (e versículo, se for arquivo por versículo).
   fromTitle(title) {
-    const name = title.replace(/\.(mp3|m4a|wav|aac|aiff|caf|flac)$/i, "").trim();
+    const name = title.replace(/\.(mp3|m4a|wav|aac|aiff|caf|flac)$/i, "").trim().replace(/[.\s]+$/, "");
     let x;
-    // Bible_de_53_2tess_B_02, Bible_fr_42_luke_F_06 (capítulo)
-    x = name.match(/^Bible_[a-z]{2}_\d+_([a-z0-9]+)_[A-Z]_(\d+)$/i);
+    // Bible_de_53_2tess_B_02, Bible_fr_42_luke_F_06, Bible_de_44_acts_ZB_028 (capítulo)
+    x = name.match(/^Bible_[a-z]{2}_\d+_([a-z0-9]+)_[A-Z]{1,2}_(\d+)$/i);
     if (x) { const c = Ref.codeLoose(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null }; }
     // 09-1 Samuel-02, 1116-Matthew_16, 19-Psalm-009, 1317-2nd Timothy_03a (capítulo, parte a/b)
     x = name.match(/^\d{2,4}-(.+?)[-_ ](\d{1,3})([a-d])?$/);
     if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null, part: x[3] || null }; }
+    // Grego (voz feminina): 04John12, 15_1Ti05, 01Matt16
+    x = name.match(/^\d{2}_?([1-3]?[A-Za-z]{2,})(\d{2,3})$/);
+    if (x) { const c = Ref.codeLoose(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null }; }
+    // GrEf01.02 χάρις ... (grego por versículo, com o texto no nome)
+    x = name.match(/^Gr([1-3]?\p{L}{1,4}?)(\d{2})\.(\d{2,3})(?:[\s¶].*)?$/u);
+    if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: +x[3], end: null }; }
+    // Hebrew Bible Chapter By: 38-1Chron_06, 07-Daniel_2_4-49
+    x = name.match(/^\d{2}-([1-3]?[A-Za-z ]+?)_(\d{1,3})(?:_(\d+)-(\d+))?$/);
+    if (x) { const c = Ref.codeLoose(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null, from: num(x[3]), to: num(x[4]) }; }
     // Latim: 2ti04l, 1pe01l
-    x = name.match(/^([1-3]?[a-z]{2,4})(\d{2,3})l$/i);
-    if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null }; }
+    x = name.match(/^([1-3]?[a-z]{2,8})(\d{2,3})l$/i);
+    if (x) { const c = Ref.codeLoose(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null }; }
     // Grego vpv: Mat03.07, Mtgr26. 14, Mcgr10 33, 1_Cor_16 3, Mt_01 (este último = capítulo)
     x = name.match(/^([1-3]?[_ ]?\p{L}+?)[_ ]?(\d{1,3})(?:\s*[. _]\s*(\d{1,3}))?$/u);
     if (x) { const c = Ref.codeLoose(x[1].replace(/[_ ]/g, "")); if (c) return { book: c, chapter: +x[2], verse: num(x[3]), end: null }; }
