@@ -240,6 +240,9 @@ const Ref = {
     // GrEf01.02 χάρις ... (grego por versículo, com o texto no nome)
     x = name.match(/^Gr([1-3]?\p{L}{1,4}?)(\d{2})\.(\d{2,3})(?:[\s¶].*)?$/u);
     if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: +x[3], end: null }; }
+    // Tiago 1.19 (LGNTI_SBL)_ texto...  /  Tiago 1.11–12 (...)
+    x = name.match(/^([1-3]?\s?\p{L}+)\s+(\d{1,3})\.(\d{1,3})(?:[–-](\d{1,3}))?\s*\(/u);
+    if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: +x[3], end: num(x[4]) }; }
     // Hebrew Bible Chapter By: 38-1Chron_06, 07-Daniel_2_4-49
     x = name.match(/^\d{2}-([1-3]?[A-Za-z ]+?)_(\d{1,3})(?:_(\d+)-(\d+))?$/);
     if (x) { const c = Ref.codeLoose(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null, from: num(x[3]), to: num(x[4]) }; }
