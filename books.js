@@ -134,7 +134,7 @@ const FOLDED_ALIASES = (() => {
 // Abreviações extras vistas nos nomes de arquivos (Bible_de_.., Bible_fr_.., Latim, Grego vpv)
 const EXTRA = { "1tess":"1TH","2tess":"2TH","roms":"ROM","1pete":"1PE","2pete":"2PE","philim":"PHM","philem":"PHM","1joh":"1JN","2joh":"2JN","3joh":"3JN",
   "revel":"REV","colo":"COL","ephe":"EPH","phili":"PHP","gala":"GAL","hebr":"HEB","jame":"JAS","titu":"TIT","1timo":"1TI","2timo":"2TI","1cori":"1CO","2cori":"2CO",
-  "matt":"MAT","mar":"MRK","psm":"PSA","ac":"ACT","ga":"GAL","php":"PHP","eph":"EPH","col":"COL","phm":"PHM","galat":"GAL","coloss":"COL","epistjeremia":"LJE","he":"HEB","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
+  "matt":"MAT","mar":"MRK","psm":"PSA","sos":"SNG","eze":"EZK","ezk":"EZK","ac":"ACT","ga":"GAL","php":"PHP","eph":"EPH","col":"COL","phm":"PHM","galat":"GAL","coloss":"COL","epistjeremia":"LJE","he":"HEB","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
 for (const [k, v] of Object.entries(EXTRA)) if (!EXACT_ALIASES[k]) EXACT_ALIASES[k] = v;
 
 const Books = {
@@ -228,7 +228,7 @@ const Ref = {
   },
   // Nome de arquivo de áudio -> livro, capítulo (e versículo, se for arquivo por versículo).
   fromTitle(title) {
-    const name = title.replace(/\.(mp3|m4a|wav|aac|aiff|caf|flac)$/i, "").trim().replace(/[.\s]+$/, "");
+    const name = title.replace(/\.(mp3|m4a|wav|aac|aiff|caf|flac)$/i, "").trim().replace(/[.\s]+$/, "").replace(/^["“”'‘’]+/, "");
     let x;
     // Bible_de_53_2tess_B_02, Bible_fr_42_luke_F_06, Bible_de_44_acts_ZB_028 (capítulo)
     x = name.match(/^Bible_[a-z]{2}_\d+_([a-z0-9]+)_[A-Z]{1,2}_(\d+)$/i);
