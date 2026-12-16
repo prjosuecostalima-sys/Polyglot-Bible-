@@ -3,3 +3,4 @@
 *.m4a
 texts/eng_niv.json
 texts/grc_lxx.json
+__pycache__/
