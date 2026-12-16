@@ -134,7 +134,7 @@ const FOLDED_ALIASES = (() => {
 // Abreviações extras vistas nos nomes de arquivos (Bible_de_.., Bible_fr_.., Latim, Grego vpv)
 const EXTRA = { "1tess":"1TH","2tess":"2TH","roms":"ROM","1pete":"1PE","2pete":"2PE","philim":"PHM","philem":"PHM","1joh":"1JN","2joh":"2JN","3joh":"3JN",
   "revel":"REV","colo":"COL","ephe":"EPH","phili":"PHP","gala":"GAL","hebr":"HEB","jame":"JAS","titu":"TIT","1timo":"1TI","2timo":"2TI","1cori":"1CO","2cori":"2CO",
-  "matt":"MAT","mar":"MRK","psm":"PSA","galat":"GAL","coloss":"COL","epistjeremia":"LJE","he":"HEB","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
+  "matt":"MAT","mar":"MRK","psm":"PSA","ac":"ACT","ga":"GAL","php":"PHP","eph":"EPH","col":"COL","phm":"PHM","galat":"GAL","coloss":"COL","epistjeremia":"LJE","he":"HEB","luk":"LUK","joh":"JHN","act":"ACT","jas":"JAS","jud":"JUD","phlm":"PHM","mk":"MRK","lk":"LUK","jn":"JHN" };
 for (const [k, v] of Object.entries(EXTRA)) if (!EXACT_ALIASES[k]) EXACT_ALIASES[k] = v;
 
 const Books = {
@@ -201,6 +201,8 @@ const Ref = {
     const parts = path.split("/").map(p => p.trim()).filter(Boolean);
     const title = (parts.pop() || "").replace(/\.(mp3|m4a|wav|aac|aiff|caf|flac|mov)$/i, "").trim();
     const r = Ref.fromTitle(title);
+    // livros de um só capítulo: "Jd 19" = Judas 1:19
+    if (r && SINGLE_CHAPTER.includes(r.book) && !r.verse && r.chapter > 1 && !/___\d+_/.test(title)) return { book: r.book, chapter: 1, verse: r.chapter, end: null };
     if (r) return r;
     // "7", "019", "Genesis 1 (11)" -> capítulo; livro vem da pasta
     let m = title.match(/^(\d{1,3})$/) || title.match(/\((\d{1,3})\)$/) || title.match(/^[A-Za-z]{1,4}[_ ]?(\d{1,3})$/);
@@ -249,6 +251,12 @@ const Ref = {
     // Latim: 2ti04l, 1pe01l
     x = name.match(/^([1-3]?[a-z]{2,8})(\d{2,3})l$/i);
     if (x) { const c = Ref.codeLoose(x[1]); if (c) return { book: c, chapter: +x[2], verse: null, end: null }; }
+    // 1Co01gr 13, 1Co01gr (livro+capítulo+sufixo de língua, depois versículo)
+    x = name.match(/^([1-3]?\p{L}+?)(\d{1,3})(gr|hb|al|fr|lt)(?:\s+(\d{1,3}))?$/u);
+    if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: num(x[4]), end: null }; }
+    // Tiago 1.27  θρησκεία…  /  (James 5,14)“ἀσθενεῖ…
+    x = name.match(/^([1-3]?\s?[A-Za-zÀ-ÿ]+)\s+(\d{1,3})\.(\d{1,3})(?:\s|$)/) || name.match(/^\(([1-3]?\s?[A-Za-z]+)\s+(\d{1,3}),\s*(\d{1,3})\)/);
+    if (x) { const c = Books.code(x[1]); if (c) return { book: c, chapter: +x[2], verse: +x[3], end: null }; }
     // Grego vpv: Mat03.07, Mtgr26. 14, Mcgr10 33, 1_Cor_16 3, Mt_01 (este último = capítulo)
     x = name.match(/^([1-3]?[_ ]?\p{L}+?)[_ ]?(\d{1,3})(?:\s*[. _]\s*(\d{1,3}))?$/u);
     if (x) { const c = Ref.codeLoose(x[1].replace(/[_ ]/g, "")); if (c) return { book: c, chapter: +x[2], verse: num(x[3]), end: null }; }
