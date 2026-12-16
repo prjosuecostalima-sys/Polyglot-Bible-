@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.1";
+const VERSION = "web 1.2";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -126,35 +126,59 @@ function chapterList(lang) {
 function difficultyRank(lang, key) { const d = S.difficulty[LANG[lang].pt]; if (!d) return null; const i = d.indexOf(key); return i < 0 ? null : i + 1; }
 
 // ---------- Importação de áudios ----------
+const AUDIO_RE = /\.(mp3|m4a|wav|aac|flac|mp4)$/i;
+const skipName = n => { const base = n.split("/").pop(); return base.startsWith(".") || n.startsWith("__MACOSX/") || n.includes("/__MACOSX/"); };
+// Junta arquivos soltos e o conteúdo de arquivos .zip numa lista de itens {name, path, size, blob()}
+async function collectItems(fileList) {
+  const items = [];
+  for (const f of fileList) {
+    if (/\.zip$/i.test(f.name)) {
+      showProgress("Lendo " + f.name + "…", 0, 1);
+      let entries;
+      try { entries = await Zip.list(f); } catch (e) { toast("Não consegui abrir " + f.name + ": " + e.message, 5000); continue; }
+      const zipBase = f.name.replace(/\.zip$/i, "");
+      for (const en of entries) {
+        if (en.name.endsWith("/") || skipName(en.name) || !AUDIO_RE.test(en.name)) continue;
+        const inner = en.name.includes("/") ? en.name : zipBase + "/" + en.name;
+        items.push({ name: en.name.split("/").pop(), path: inner, size: en.size, blob: () => Zip.read(f, en) });
+      }
+    } else if (AUDIO_RE.test(f.name) && !f.name.startsWith(".")) {
+      items.push({ name: f.name, path: f.webkitRelativePath || f.name, size: f.size, type: f.type, blob: async () => new Blob([await f.arrayBuffer()], { type: f.type || "audio/mpeg" }) });
+    }
+  }
+  return items;
+}
 async function importFiles(fileList, lang) {
-  const files = [...fileList].filter(f => /\.(mp3|m4a|wav|aac|flac|mp4)$/i.test(f.name) && !f.name.startsWith("."));
-  if (!files.length) { toast("Nenhum arquivo de áudio encontrado."); return; }
+  const items = await collectItems([...fileList]);
+  if (!items.length) { hideProgress(); toast("Nenhum arquivo de áudio encontrado."); return; }
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
   const known = new Set(S.tracks.map(t => t.lang + "|" + t.name + "|" + t.size));
   let added = 0, skipped = 0, failed = 0, unknown = 0;
-  showProgress("Importando áudios…", 0, files.length);
+  let wake = null; try { wake = await navigator.wakeLock?.request("screen"); } catch (e) {}
+  showProgress("Importando áudios…", 0, items.length);
   const batch = [];
   const flush = async () => { if (!batch.length) return; await DB.putTracks(batch); for (const b of batch) S.tracks.push(b.meta); batch.length = 0; };
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
-    const k = lang + "|" + f.name + "|" + f.size;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const k = lang + "|" + it.name + "|" + it.size;
     if (known.has(k)) { skipped++; continue; }
     known.add(k);
-    const path = f.webkitRelativePath || f.name;
-    const ref = Ref.fromPath(path);
+    const ref = Ref.fromPath(it.path);
     if (!ref) unknown++;
     try {
-      const buf = await f.arrayBuffer();
-      batch.push({ meta: { id: uid(), lang, name: f.name, path, size: f.size, ref, manual: null, added: Date.now() }, blob: new Blob([buf], { type: f.type || "audio/mpeg" }) });
+      let blob = await it.blob();
+      if (!blob.type) blob = new Blob([blob], { type: /\.m4a$/i.test(it.name) ? "audio/mp4" : "audio/mpeg" });
+      batch.push({ meta: { id: uid(), lang, name: it.name, path: it.path, size: it.size, ref, manual: null, added: Date.now() }, blob });
       added++;
     } catch (e) { failed++; }
     if (batch.length >= 15) await flush();
-    if (i % 5 === 0) showProgress("Importando áudios…", i + 1, files.length);
+    if (i % 5 === 0) showProgress("Importando áudios…", i + 1, items.length);
   }
   await flush();
+  try { wake && wake.release(); } catch (e) {}
   hideProgress();
   buildLib();
-  toast(`Importados ${added}` + (skipped ? ` · repetidos ${skipped}` : "") + (failed ? ` · falhas ${failed}` : "") + (unknown ? ` · ${unknown} sem referência` : ""), 5000);
+  toast(`Importados ${added}` + (skipped ? ` · já existiam ${skipped}` : "") + (failed ? ` · falhas ${failed}` : "") + (unknown ? ` · ${unknown} sem referência` : ""), 6000);
   render();
 }
 function showProgress(title, done, total) {
@@ -642,7 +666,7 @@ function renderChapters(v) {
     <div class="row"><select id="cOrder" class="grow"><option value="bible">Ordem bíblica</option><option value="difficulty"${S.settings.order === "difficulty" ? " selected" : ""}>Por dificuldade</option></select></div>
     <div class="row" style="margin-top:8px"><select id="cBook" class="grow"><option value="">Todos os livros</option>${books.map(b => `<option value="${b}"${b === S.settings.book ? " selected" : ""}>${esc(Books.name(b))}</option>`).join("")}</select></div>
     <input type="search" id="cSearch" placeholder="Buscar: Jo 3, Gn 1:26, Salmos…" value="${esc(S.filter)}" style="margin-top:8px">
-    <div class="row" style="margin-top:8px"><button class="grow" id="impFolder">📁 Importar pasta</button><button class="grow" id="impFiles">🎵 Importar arquivos</button></div>
+    <div class="row" style="margin-top:8px"><button class="grow" id="impFolder">📁 Importar pasta</button><button class="grow" id="impFiles">🎵 Arquivos ou .zip</button></div>
     <div class="muted small" style="margin-top:6px">${nAudio} áudios em ${LANG[lang].pt}. Os áudios ficam guardados no iPhone.</div>
   </div>
   ${unknown.length ? `<div class="card"><h2>⚠️ ${unknown.length} arquivos sem referência</h2><ul class="list">${unknown.slice(0, 30).map(t => `<li><div class="t">${esc(t.name)}<div class="sub">${esc(t.path)}</div></div><button data-fix="${t.id}">Corrigir</button></li>`).join("")}</ul></div>` : ""}
