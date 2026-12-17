@@ -1159,7 +1159,7 @@ async function boot() {
   await idxP; render();
   loadBuiltinPlaylists();
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {}); if (0) navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
     let reloaded = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloaded || !audio.paused) return; reloaded = true; location.reload(); });
   }
