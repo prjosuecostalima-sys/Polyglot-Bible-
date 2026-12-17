@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.5";
+const VERSION = "web 2.6";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -36,7 +36,7 @@ const S = {
 const saveSettings = () => DB.kvSet("settings", S.settings);
 // Salva as playlists e guarda uma cópia de segurança da maior coleção já vista (para recuperar se sumirem)
 const savePlaylists = async () => {
-  if (S.storageFailed) return; // não sobrescrever o que está salvo se a leitura falhou
+  if (S.storageFailed) throw new Error("armazenamento indisponível nesta abertura");
   await DB.kvSet("playlists", S.playlists);
   try {
     const bak = (await DB.kvGet("playlists_bak")) || [];
@@ -976,9 +976,11 @@ async function importPlaylists(file) {
       const i = S.playlists.findIndex(x => x.id === p.id);
       if (i >= 0) { S.playlists[i] = p; replaced++; } else if (p.pin) { S.playlists.unshift(p); added++; } else { S.playlists.push(p); added++; }
     }
-    await savePlaylists(); render();
-    toast(`Playlists: ${added} novas` + (replaced ? `, ${replaced} atualizadas` : "") + ".", 5000);
-  } catch (e) { toast("Não consegui importar \"" + file.name + "\": " + e.message, 7000); }
+    render();
+    toast(`Playlists: ${added} novas` + (replaced ? `, ${replaced} atualizadas` : "") + ". Salvando…", 4000);
+    try { await savePlaylists(); toast(`✅ ${added + replaced} playlists salvas.`, 4000); }
+    catch (e) { toast("⚠️ As playlists abriram, mas não consegui salvar no iPhone (" + e.message + "). Feche o app pelo seletor de apps e abra de novo.", 10000); }
+  } catch (e) { toast("Não consegui importar \"" + file.name + "\": " + e.message, 9000); }
 }
 
 async function storageInfo() {
@@ -1135,7 +1137,7 @@ async function boot() {
   $("#pickFiles").onchange = e => { importFiles(e.target.files, S.importLang || S.settings.lang); e.target.value = ""; };
   $("#pickFolder").onchange = e => { importFiles(e.target.files, S.importLang || S.settings.lang); e.target.value = ""; };
   $("#pickText").onchange = e => { if (e.target.files[0]) importText(e.target.files[0]); e.target.value = ""; };
-  $("#pickPlaylists").onchange = e => { if (e.target.files[0]) importPlaylists(e.target.files[0]); e.target.value = ""; };
+  $("#pickPlaylists").onchange = e => { const f = e.target.files[0]; if (f) { toast("Lendo " + f.name + "…", 3000); importPlaylists(f); } e.target.value = ""; };
   $("#pickBackup").onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; };
   $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet" && !$("#sheet .bar")) hideProgress(); });
   try {
@@ -1146,6 +1148,7 @@ async function boot() {
     // os nomes são relidos a cada abertura: melhorias do leitor valem para áudios já importados
     for (const t of S.tracks) t.ref = Ref.fromPath(t.path || t.name);
     await loadUserEditions();
+    try { await DB.test(); } catch (e) { S.storageFailed = true; toast("⚠️ O armazenamento do iPhone não está gravando (" + e.message + "). Feche o app pelo seletor de apps e abra de novo.", 12000); }
   } catch (e) { S.storageFailed = true; toast("Erro ao abrir o armazenamento: " + e.message + ". Feche e abra o app.", 8000); }
   try { if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) navigator.storage.persist(); } catch (e) {}
   buildLib();

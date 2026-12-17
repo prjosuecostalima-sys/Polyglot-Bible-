@@ -14,29 +14,37 @@ const DB = (() => {
         if (!db.objectStoreNames.contains("editions")) db.createObjectStore("editions", { keyPath: "id" });
         if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
       };
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
+      r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); dbp = null; }; db.onclose = () => { dbp = null; }; resolve(db); };
+      r.onerror = () => { dbp = null; reject(r.error); };
+      r.onblocked = () => { dbp = null; reject(new Error("armazenamento bloqueado — feche outras janelas do app")); };
+      setTimeout(() => { dbp = null; reject(new Error("o armazenamento do iPhone não respondeu")); }, 10000);
     });
     return dbp;
+  }
+  // Tenta de novo uma vez, reabrindo a conexão (o iOS às vezes derruba a conexão do IndexedDB)
+  async function run(fn, ms = 20000) {
+    const once = () => Promise.race([open().then(fn), new Promise((_, rej) => setTimeout(() => rej(new Error("o armazenamento do iPhone não respondeu")), ms))]);
+    try { return await once(); } catch (e) { dbp = null; return await once(); }
   }
   const done = tx => new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error("abortado")); });
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
   return {
-    async get(store, key) { const db = await open(); return req(db.transaction(store).objectStore(store).get(key)); },
-    async all(store) { const db = await open(); return req(db.transaction(store).objectStore(store).getAll()); },
-    async put(store, value, key) { const db = await open(); const tx = db.transaction(store, "readwrite"); tx.objectStore(store).put(value, key); return done(tx); },
-    async del(store, key) { const db = await open(); const tx = db.transaction(store, "readwrite"); tx.objectStore(store).delete(key); return done(tx); },
+    get(store, key) { return run(db => req(db.transaction(store).objectStore(store).get(key))); },
+    all(store) { return run(db => req(db.transaction(store).objectStore(store).getAll()), 60000); },
+    put(store, value, key) { return run(db => { const tx = db.transaction(store, "readwrite"); tx.objectStore(store).put(value, key); return done(tx); }); },
+    del(store, key) { return run(db => { const tx = db.transaction(store, "readwrite"); tx.objectStore(store).delete(key); return done(tx); }); },
+    async test() { await DB.put("kv", Date.now(), "_test"); return DB.get("kv", "_test"); },
     // Grava vários áudios de uma vez: [{meta, blob}]
-    async putTracks(items) {
-      const db = await open(); const tx = db.transaction(["tracks", "blobs"], "readwrite");
-      for (const it of items) { tx.objectStore("tracks").put(it.meta); tx.objectStore("blobs").put(it.blob, it.meta.id); }
-      return done(tx);
+    putTracks(items) {
+      return run(db => { const tx = db.transaction(["tracks", "blobs"], "readwrite");
+        for (const it of items) { tx.objectStore("tracks").put(it.meta); tx.objectStore("blobs").put(it.blob, it.meta.id); }
+        return done(tx); }, 120000);
     },
-    async deleteTracks(ids) {
-      const db = await open(); const tx = db.transaction(["tracks", "blobs"], "readwrite");
-      for (const id of ids) { tx.objectStore("tracks").delete(id); tx.objectStore("blobs").delete(id); }
-      return done(tx);
+    deleteTracks(ids) {
+      return run(db => { const tx = db.transaction(["tracks", "blobs"], "readwrite");
+        for (const id of ids) { tx.objectStore("tracks").delete(id); tx.objectStore("blobs").delete(id); }
+        return done(tx); }, 60000);
     },
     kvGet(key) { return DB.get("kv", key); },
     kvSet(key, value) { return DB.put("kv", value, key); }
