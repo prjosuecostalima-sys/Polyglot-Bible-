@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.0";
+const VERSION = "web 3.1";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -192,9 +192,10 @@ const skipName = n => { const base = n.split("/").pop(); return base.startsWith(
 // Junta arquivos soltos e o conteúdo de arquivos .zip numa lista de itens {name, path, size, blob()}
 async function collectItems(fileList) {
   const items = [];
+  const nz = fileList.filter(f => /\.zip$/i.test(f.name)).length; let iz = 0;
   for (const f of fileList) {
     if (/\.zip$/i.test(f.name)) {
-      showProgress("Lendo " + f.name + "…", 0, 1);
+      showProgress("Abrindo zip: " + f.name, iz++, nz);
       let entries;
       try { entries = await Zip.list(f); } catch (e) { toast("Não consegui abrir " + f.name + ": " + e.message, 5000); continue; }
       const zipBase = f.name.replace(/\.zip$/i, "");
@@ -218,7 +219,15 @@ async function importFiles(fileList, lang) {
   let wake = null; try { wake = await navigator.wakeLock?.request("screen"); } catch (e) {}
   showProgress("Importando áudios…", 0, items.length);
   const batch = [];
-  const flush = async () => { if (!batch.length) return; await DB.putTracks(batch); for (const b of batch) S.tracks.push(b.meta); batch.length = 0; };
+  let stopped = null;
+  const flush = async () => {
+    if (!batch.length) return;
+    try { await DB.putTracks(batch); }
+    catch (e) { await new Promise(r => setTimeout(r, 1500)); try { await DB.putTracks(batch); } catch (e2) { stopped = e2; batch.length = 0; return; } }
+    for (const b of batch) S.tracks.push(b.meta); batch.length = 0;
+    await new Promise(r => setTimeout(r, 30)); // deixa o armazenamento respirar
+  };
+  const where = it => { const z = it.path.split("/")[0]; return z.length > 40 ? z.slice(0, 40) + "…" : z; };
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const k = lang + "|" + it.name + "|" + it.size;
@@ -234,12 +243,14 @@ async function importFiles(fileList, lang) {
       added++;
     } catch (e) { failed++; }
     if (batch.length >= 15) await flush();
-    if (i % 5 === 0) showProgress("Importando áudios…", i + 1, items.length);
+    if (stopped) break;
+    if (i % 5 === 0) showProgress("Importando: " + where(it), i + 1, items.length);
   }
-  await flush();
+  if (!stopped) await flush();
   try { wake && wake.release(); } catch (e) {}
   hideProgress();
   buildLib();
+  if (stopped) { toast(`⚠️ Parei: o armazenamento não respondeu (${stopped.message}). Já salvei ${S.tracks.filter(t => t.lang === lang).length} áudios de ${LANG[lang].pt}. Feche e abra o app e escolha os mesmos zips de novo: os que já entraram são pulados.`, 15000); render(); return; }
   toast(`Importados ${added}` + (skipped ? ` · já existiam ${skipped}` : "") + (failed ? ` · falhas ${failed}` : "") + (unknown ? ` · ${unknown} sem referência` : ""), 6000);
   render();
 }
