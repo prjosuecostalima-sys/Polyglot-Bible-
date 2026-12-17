@@ -22,7 +22,7 @@ const DB = (() => {
     return dbp;
   }
   // Tenta de novo uma vez, reabrindo a conexão (o iOS às vezes derruba a conexão do IndexedDB)
-  async function run(fn, ms = 20000) {
+  async function run(fn, ms = 8000) {
     const once = () => Promise.race([open().then(fn), new Promise((_, rej) => setTimeout(() => rej(new Error("o armazenamento do iPhone não respondeu")), ms))]);
     try { return await once(); } catch (e) { dbp = null; return await once(); }
   }

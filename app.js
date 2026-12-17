@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.6";
+const VERSION = "web 2.7";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1140,6 +1140,9 @@ async function boot() {
   $("#pickPlaylists").onchange = e => { const f = e.target.files[0]; if (f) { toast("Lendo " + f.name + "…", 3000); importPlaylists(f); } e.target.value = ""; };
   $("#pickBackup").onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; };
   $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet" && !$("#sheet .bar")) hideProgress(); });
+  // os textos não dependem do armazenamento: carregam em paralelo, mesmo se o IndexedDB travar
+  const idxP = Promise.all(["texts/index.json", "texts/difficulty.json", "texts/verse_times_auto.json"].map(u => fetch(u).then(r => r.json()).catch(() => ({}))))
+    .then(([idx, diff, auto]) => { S.index = idx; S.difficulty = diff; S.autoTimes = auto; render(); });
   try {
     const [settings, playlists, marks, tracks] = await Promise.all([DB.kvGet("settings"), DB.kvGet("playlists"), DB.kvGet("marks"), DB.all("tracks")]);
     if (settings) S.settings = { ...S.settings, ...settings };
@@ -1153,9 +1156,7 @@ async function boot() {
   try { if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) navigator.storage.persist(); } catch (e) {}
   buildLib();
   setTab("study");
-  const [idx, diff, auto] = await Promise.all(["texts/index.json", "texts/difficulty.json", "texts/verse_times_auto.json"].map(u => fetch(u).then(r => r.json()).catch(() => ({}))));
-  S.index = idx; S.difficulty = diff; S.autoTimes = auto;
-  render();
+  await idxP; render();
   loadBuiltinPlaylists();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
