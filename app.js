@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.2";
+const VERSION = "web 2.3";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -981,6 +981,17 @@ async function importPlaylists(file) {
   } catch (e) { toast("Não consegui importar \"" + file.name + "\": " + e.message, 7000); }
 }
 
+async function storageInfo() {
+  const el = $("#storInfo"); if (!el) return;
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  let used = "?", quota = "?", pers = "?";
+  try { const e = await navigator.storage.estimate(); used = (e.usage / 1e9).toFixed(2) + " GB"; quota = (e.quota / 1e9).toFixed(1) + " GB"; } catch (e) {}
+  try { pers = (await navigator.storage.persisted()) ? "sim ✅" : "não ⚠️"; } catch (e) {}
+  const by = {}; for (const t of S.tracks) by[t.lang] = (by[t.lang] || 0) + 1;
+  el.innerHTML = `Aberto pelo: <b>${standalone ? "ícone da Tela de Início ✅" : "Safari ⚠️ (os dados do Safari são separados dos do ícone)"}</b><br>
+    Usado: <b>${used}</b> de ${quota} · Protegido contra limpeza: <b>${pers}</b><br>
+    Áudios: ${Object.entries(by).map(([l, n]) => `${esc(LANG[l] ? LANG[l].pt : l)} ${n}`).join(" · ") || "nenhum"} · Playlists: ${S.playlists.length}`;
+}
 async function renderSettings(v) {
   $("#title").textContent = "Ajustes";
   const st = S.settings;
@@ -1012,9 +1023,11 @@ async function renderSettings(v) {
     <p class="muted small">“Sincronizar” calcula de uma vez onde começa cada versículo nos áudios por capítulo (LXX, alemão, francês…). Pode demorar; dá para parar e continuar depois.</p>
     <div class="muted small" id="sStore"></div>
   </div>
+  <div class="card"><h2>Armazenamento</h2><div class="muted small" id="storInfo">Verificando…</div></div>
   <div class="card"><h2>Backup</h2><p class="muted small">Playlists, marcações e ajustes (sem os áudios).</p>
     <div class="row"><button class="grow" id="sExport">Exportar</button><button class="grow" id="sImport">Restaurar</button></div></div>
   <p class="muted small" style="text-align:center">Polyglot Bible Studio · ${VERSION}</p>`;
+  storageInfo();
   $("#sSize").oninput = e => { st.textSize = +e.target.value; saveSettings(); e.target.previousElementSibling.textContent = `Tamanho do texto: ${st.textSize}px`; };
   $("#sTr").onchange = e => { st.showTr = e.target.checked; saveSettings(); };
   $("#sAdv").onchange = e => { st.autoAdvance = e.target.checked; saveSettings(); };
@@ -1128,6 +1141,7 @@ async function boot() {
     for (const t of S.tracks) t.ref = Ref.fromPath(t.path || t.name);
     await loadUserEditions();
   } catch (e) { S.storageFailed = true; toast("Erro ao abrir o armazenamento: " + e.message + ". Feche e abra o app.", 8000); }
+  try { if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) navigator.storage.persist(); } catch (e) {}
   buildLib();
   setTab("study");
   const [idx, diff, auto] = await Promise.all(["texts/index.json", "texts/difficulty.json", "texts/verse_times_auto.json"].map(u => fetch(u).then(r => r.json()).catch(() => ({}))));
