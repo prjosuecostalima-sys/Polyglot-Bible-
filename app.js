@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.3";
+const VERSION = "web 1.4";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -560,6 +560,8 @@ function renderStudy(v) {
       <button class="ghost" onclick="setTab('chapters')">Trocar</button></div>
     <div class="muted small">${a ? (a.kind === "verses" ? `🔊 áudio por versículo` : `🔊 áudio por capítulo`) : "⚠️ Sem áudio importado neste idioma"}${ed ? " · " + esc(ed.name) : ""}</div>
     ${syncNote}
+    ${(() => { const pl = P.playlist && S.playlists.find(x => x.id === P.playlist.id); if (!pl || !p) return ""; const it = pl.items[P.playlist.index] || {};
+      return `<div class="plctx"><b>${esc(pl.name)}</b> · item ${P.playlist.index + 1} de ${pl.items.length}${it.flag === "disputed" ? ` · <span style="color:var(--orange)">discutível</span>` : it.flag === "cf" ? " · veja também" : ""}${pl.link ? ` · <a href="${esc(pl.link)}" target="_blank" rel="noopener">📖 Logos p. ${pl.page}</a>` : ""}</div>`; })()}
     <div id="ctl"></div>
     <div class="row" style="margin-top:8px;flex-wrap:wrap">
       <button onclick="openCar()">🚗 Carro</button>
@@ -700,27 +702,70 @@ function renderChapters(v) {
   });
 }
 
+// Playlists: agrupadas (ex.: "Wallace · Genitivo"); itens só aparecem ao abrir a playlist
+function playlistItemsHtml(p) {
+  return `<ul class="list">${p.items.map((it, i) => `<li><div class="t">${esc(Ref.label({ book: it.book, chapter: it.chapter, verse: it.start, end: it.end }))}
+      ${it.flag === "disputed" ? `<span class="tag" style="color:var(--orange)">discutível</span>` : ""}${it.flag === "cf" ? `<span class="tag">veja também</span>` : ""}
+      <div class="sub">${esc(LANG[it.lang]?.pt || it.lang)}${it.note ? " · " + esc(it.note) : ""}${it.page ? " · p. " + it.page : ""}</div></div>
+      <button class="ghost" data-pi="${p.id}:${i}">▶︎</button>${p.group ? "" : `<button class="ghost" data-up="${p.id}:${i}">↑</button>`}<button class="ghost" data-del="${p.id}:${i}">✕</button></li>`).join("") || '<li class="muted">Vazia. Adicione pelo Estudo ou pelos Capítulos.</li>'}</ul>`;
+}
+function playlistCard(p) {
+  return `<details class="card pl" data-pl="${p.id}"${S.openPl === p.id ? " open" : ""}><summary class="row"><div class="grow"><b>${esc(p.name)}</b><div class="muted small">${p.items.length} itens${p.page ? " · p. " + p.page : ""}</div></div>
+      ${p.link ? `<a class="ghost" href="${esc(p.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📖 Logos</a>` : ""}
+      <button data-play="${p.id}" class="primary">▶︎</button></summary>
+    <div class="plbody">${S.openPl === p.id ? playlistItemsHtml(p) : ""}</div>
+    <div class="row" style="margin-top:6px"><label class="grow small"><input type="checkbox" data-loop="${p.id}"${p.loop ? " checked" : ""}> Repetir playlist</label><button class="ghost" data-ren="${p.id}">Renomear</button><button class="ghost" data-rm="${p.id}" style="color:var(--red)">Apagar</button></div></details>`;
+}
 function renderPlaylists(v) {
   $("#title").textContent = "Playlists";
-  v.innerHTML = `<div class="row" style="margin:8px 0"><button class="primary grow" id="plAdd">+ Nova playlist</button><button class="grow" id="plBeliefs">Crenças Fundamentais</button></div>
-  ${S.playlists.map(p => `<div class="card"><div class="row"><h2 class="grow">${esc(p.name)}</h2><button data-play="${p.id}" class="primary">▶︎</button></div>
-    <ul class="list">${p.items.map((it, i) => `<li><div class="t">${esc(Ref.label({ book: it.book, chapter: it.chapter, verse: it.start, end: it.end }))}<div class="sub">${esc(LANG[it.lang]?.pt || it.lang)}${it.note ? " · " + esc(it.note) : ""}</div></div>
-      <button class="ghost" data-pi="${p.id}:${i}">▶︎</button><button class="ghost" data-up="${p.id}:${i}">↑</button><button class="ghost" data-del="${p.id}:${i}">✕</button></li>`).join("") || '<li class="muted">Vazia. Adicione pelo Estudo ou pelos Capítulos.</li>'}</ul>
-    <div class="row" style="margin-top:6px"><label class="grow small"><input type="checkbox" data-loop="${p.id}"${p.loop ? " checked" : ""}> Repetir playlist</label><button class="ghost" data-ren="${p.id}">Renomear</button><button class="ghost" data-rm="${p.id}" style="color:var(--red)">Apagar</button></div></div>`).join("")}`;
+  const groups = new Map();
+  for (const p of S.playlists) { const g = p.group || "Minhas playlists"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
+  const sources = [...new Set(S.playlists.filter(p => p.source).map(p => p.source))];
+  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="plBeliefs">Crenças Fundamentais</button><button class="grow" id="plImport">📥 Importar</button></div>
+  ${sources.map(src => `<div class="row small muted" style="margin:2px 4px">${esc(src)}: ${S.playlists.filter(p => p.source === src).length} playlists <span class="grow"></span><button class="ghost" data-rmsrc="${esc(src)}" style="color:var(--red)">Apagar todas</button></div>`).join("")}
+  ${[...groups].map(([g, ps]) => `<details class="group"${S.openGroup === g || groups.size === 1 ? " open" : ""} data-group="${esc(g)}"><summary><b>${esc(g)}</b> <span class="muted small">(${ps.length})</span></summary>${ps.map(playlistCard).join("")}</details>`).join("")}`;
   $("#plAdd").onclick = () => { const n = prompt("Nome da playlist:"); if (n) { S.playlists.push({ id: uid(), name: n, items: [] }); savePlaylists(); render(); } };
+  $("#plImport").onclick = () => $("#pickPlaylists").click();
   $("#plBeliefs").onclick = () => {
     const lang = S.settings.lang, items = [];
     for (const [name, ref] of BELIEFS) { const r = Ref.parse(ref); if (r) items.push({ lang, book: r.book, chapter: r.chapter, start: r.verse, end: r.end || r.verse, note: name }); }
     S.playlists.push({ id: uid(), name: "Crenças Fundamentais (" + LANG[lang].pt + ")", items }); savePlaylists(); render();
   };
-  const sp = s => { const [id, i] = s.split(":"); return [S.playlists.find(p => p.id === id), +i]; };
-  v.querySelectorAll("[data-play]").forEach(b => b.onclick = () => { setTab("study"); playPlaylistItem(b.dataset.play, 0); });
-  v.querySelectorAll("[data-pi]").forEach(b => b.onclick = () => { const [p, i] = sp(b.dataset.pi); setTab("study"); playPlaylistItem(p.id, i); });
-  v.querySelectorAll("[data-up]").forEach(b => b.onclick = () => { const [p, i] = sp(b.dataset.up); if (i > 0) { [p.items[i - 1], p.items[i]] = [p.items[i], p.items[i - 1]]; savePlaylists(); render(); } });
-  v.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const [p, i] = sp(b.dataset.del); p.items.splice(i, 1); savePlaylists(); render(); });
+  v.querySelectorAll("details.group").forEach(d => d.addEventListener("toggle", () => { if (d.open) S.openGroup = d.dataset.group; }));
+  const bindItems = root => {
+    const sp = s => { const [id, i] = s.split(":"); return [S.playlists.find(p => p.id === id), +i]; };
+    root.querySelectorAll("[data-pi]").forEach(b => b.onclick = () => { const [p, i] = sp(b.dataset.pi); setTab("study"); playPlaylistItem(p.id, i); });
+    root.querySelectorAll("[data-up]").forEach(b => b.onclick = () => { const [p, i] = sp(b.dataset.up); if (i > 0) { [p.items[i - 1], p.items[i]] = [p.items[i], p.items[i - 1]]; savePlaylists(); render(); } });
+    root.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const [p, i] = sp(b.dataset.del); p.items.splice(i, 1); savePlaylists(); render(); });
+  };
+  v.querySelectorAll("details.pl").forEach(d => d.addEventListener("toggle", () => {
+    if (!d.open) return;
+    S.openPl = d.dataset.pl; const p = S.playlists.find(x => x.id === d.dataset.pl);
+    const body = d.querySelector(".plbody"); if (!body.innerHTML) { body.innerHTML = playlistItemsHtml(p); bindItems(body); }
+  }));
+  bindItems(v);
+  v.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); setTab("study"); playPlaylistItem(b.dataset.play, 0); });
   v.querySelectorAll("[data-loop]").forEach(c => c.onchange = () => { S.playlists.find(p => p.id === c.dataset.loop).loop = c.checked; savePlaylists(); });
   v.querySelectorAll("[data-ren]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.ren); const n = prompt("Novo nome:", p.name); if (n) { p.name = n; savePlaylists(); render(); } });
   v.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.rm); if (confirm(`Apagar a playlist "${p.name}"?`)) { S.playlists = S.playlists.filter(x => x !== p); savePlaylists(); render(); } });
+  v.querySelectorAll("[data-rmsrc]").forEach(b => b.onclick = () => { const src = b.dataset.rmsrc; const n = S.playlists.filter(p => p.source === src).length; if (confirm(`Apagar as ${n} playlists de "${src}"?`)) { S.playlists = S.playlists.filter(p => p.source !== src); savePlaylists(); render(); } });
+}
+// Importa um arquivo de playlists ({source, playlists:[…]}). Playlists com o mesmo id são substituídas.
+async function importPlaylists(file) {
+  try {
+    const d = JSON.parse(await file.text());
+    const list = Array.isArray(d) ? d : d.playlists;
+    if (!Array.isArray(list)) throw new Error("formato");
+    let added = 0, replaced = 0;
+    for (const p of list) {
+      if (!p || !Array.isArray(p.items)) continue;
+      p.id = p.id || uid(); if (d.source && !p.source) p.source = d.source;
+      const i = S.playlists.findIndex(x => x.id === p.id);
+      if (i >= 0) { S.playlists[i] = p; replaced++; } else { S.playlists.push(p); added++; }
+    }
+    await savePlaylists(); render();
+    toast(`Playlists: ${added} novas` + (replaced ? `, ${replaced} atualizadas` : "") + ".", 5000);
+  } catch (e) { toast("Arquivo de playlists inválido."); }
 }
 
 async function renderSettings(v) {
@@ -858,6 +903,7 @@ async function boot() {
   $("#pickFiles").onchange = e => { importFiles(e.target.files, S.importLang || S.settings.lang); e.target.value = ""; };
   $("#pickFolder").onchange = e => { importFiles(e.target.files, S.importLang || S.settings.lang); e.target.value = ""; };
   $("#pickText").onchange = e => { if (e.target.files[0]) importText(e.target.files[0]); e.target.value = ""; };
+  $("#pickPlaylists").onchange = e => { if (e.target.files[0]) importPlaylists(e.target.files[0]); e.target.value = ""; };
   $("#pickBackup").onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; };
   $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet" && !$("#sheet .bar")) hideProgress(); });
   try {

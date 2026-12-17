@@ -116,3 +116,13 @@ h2 { font-size: 17px; margin: 4px 0 8px; }
 .chips.langs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; overflow: visible; }
 .chips.langs .chip { padding: 9px 0; font-size: 13px; border-radius: 10px; }
 .chip.noaudio:not(.on) { opacity: .55; }
+
+/* Playlists em grupos (1.4) */
+details.group { margin: 8px 0; }
+details.group > summary { padding: 10px 4px; cursor: pointer; font-size: 16px; }
+details.pl > summary { list-style: none; cursor: pointer; }
+details.pl > summary::-webkit-details-marker { display: none; }
+details.pl a.ghost { text-decoration: none; }
+.plctx { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--card2); font-size: 14px; }
+.plctx a { color: var(--accent); }
+details.pl a.ghost { color: var(--accent); }
