@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.3";
+const VERSION = "web 2.4";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -649,7 +649,7 @@ function nowContext() {
 function highlightForm(text, form) {
   const t = esc(text); if (!form) return t;
   const f = esc(form).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return t.replace(new RegExp("(^|[\\s(“\"'·,;.])(" + f + ")(?=[\\s,.;·:!?”\"')]|$)", "gu"), '$1<mark>$2</mark>');
+  return t.replace(new RegExp("(^|[\\s(“\"'·,;.־])(" + f + ")(?=[\\s,.;·:!?”\"')־׃]|$)", "gu"), '$1<mark>$2</mark>');
 }
 function nowRefText() {
   const p = P.passage; if (!p) return S.view ? Books.abbr(S.view.book) + " " + S.view.chapter : "";
@@ -702,7 +702,7 @@ function renderStudy(v) {
       <div style="text-align:right"><div class="muted">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</div><button class="ghost" onclick="setTab('chapters')">Trocar</button></div></div>
     ${ctx ? `<div class="why${ctx.it.flag === "disputed" ? " disputed" : ""}">
         <div class="whysub">${esc(ctx.sub)} · ${P.playlist.index + 1} de ${ctx.pl.items.length}</div>
-        <div class="whymain">${esc(ctx.reason)}</div>
+        <div class="whymain">${esc(ctx.reason).replace(/[\u0590-\u05FF][\u0590-\u05FF־]*/g, m => `<bdi dir="rtl">${m}</bdi>`)}</div>
         <div class="whyrow">${ctx.it.flag === "disputed" ? `<span class="tag" style="color:var(--orange)">discutível</span>` : ""}${ctx.it.flag === "cf" ? `<span class="tag">veja também</span>` : ""}
           ${ctx.page ? `<span class="muted small">p. ${ctx.page}</span>` : ""}${ctx.link ? `<a href="${esc(ctx.link)}" target="_blank" rel="noopener">📖 Abrir no Logos</a>` : ""}
           <span class="grow"></span><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${Math.max(0, P.playlist.index - 1)})">◀︎ item</button><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${P.playlist.index + 1})">item ▶︎</button></div>

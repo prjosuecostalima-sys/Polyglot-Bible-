@@ -19,3 +19,7 @@ com repetição, playlists e modo carro. Funciona no iPhone como app (Safari ›
 
 ## Playlists de gramática
 `playlists/` traz playlists que o app carrega sozinho (verbos por tempo e particípios). Os versículos foram escolhidos a partir da análise morfológica **MorphGNT** (https://github.com/morphgnt/sblgnt, licença CC BY-SA), sobre o texto **SBLGNT**.
+
+
+## Hebraico
+Texto hebraico (WLC) e morfologia das playlists de binyanim: Open Scriptures Hebrew Bible (morphhb), CC BY 4.0 — https://github.com/openscriptures/morphhb
