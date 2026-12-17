@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.1";
+const VERSION = "web 2.2";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -34,7 +34,24 @@ const S = {
   filter: ""
 };
 const saveSettings = () => DB.kvSet("settings", S.settings);
-const savePlaylists = () => DB.kvSet("playlists", S.playlists);
+// Salva as playlists e guarda uma cópia de segurança da maior coleção já vista (para recuperar se sumirem)
+const savePlaylists = async () => {
+  if (S.storageFailed) return; // não sobrescrever o que está salvo se a leitura falhou
+  await DB.kvSet("playlists", S.playlists);
+  try {
+    const bak = (await DB.kvGet("playlists_bak")) || [];
+    const ids = new Set(S.playlists.map(p => p.id)), merged = [...S.playlists, ...bak.filter(p => !ids.has(p.id) && !S.deletedPl?.has(p.id))];
+    await DB.kvSet("playlists_bak", merged);
+  } catch (e) {}
+};
+async function recoverPlaylists() {
+  const bak = (await DB.kvGet("playlists_bak")) || [];
+  const ids = new Set(S.playlists.map(p => p.id)), add = bak.filter(p => !ids.has(p.id));
+  S.settings.hiddenBuiltin = []; saveSettings();
+  S.playlists.push(...add); S.deletedPl = new Set();
+  await DB.kvSet("playlists", S.playlists); await loadBuiltinPlaylists();
+  toast(add.length ? `Recuperei ${add.length} playlists.` : "Não achei cópia salva neste aparelho. Importe o arquivo de novo (📥 Importar).", 5000); render();
+}
 const saveMarks = () => DB.kvSet("marks", S.marks);
 
 // ---------- Textos ----------
@@ -892,11 +909,12 @@ function renderPlaylists(v) {
   const groups = new Map();
   for (const p of S.playlists) { const g = p.group || "Minhas playlists"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
   const sources = [...new Set(S.playlists.filter(p => p.source).map(p => p.source))];
-  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="plBeliefs">Crenças Fundamentais</button><button class="grow" id="plImport">📥 Importar</button></div>
+  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="plBeliefs">Crenças Fundamentais</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
   ${sources.map(src => `<div class="row small muted" style="margin:2px 4px">${esc(src)}: ${S.playlists.filter(p => p.source === src).length} playlists <span class="grow"></span><button class="ghost" data-rmsrc="${esc(src)}" style="color:var(--red)">Apagar todas</button></div>`).join("")}
   ${[...groups].map(([g, ps]) => `<details class="group"${S.openGroup === g || groups.size === 1 ? " open" : ""} data-group="${esc(g)}"><summary><b>${esc(g)}</b> <span class="muted small">(${ps.length})</span></summary>${ps.map(playlistCard).join("")}</details>`).join("")}`;
   $("#plAdd").onclick = () => { const n = prompt("Nome da playlist:"); if (n) { S.playlists.push({ id: uid(), name: n, items: [] }); savePlaylists(); render(); } };
   $("#plImport").onclick = () => $("#pickPlaylists").click();
+  $("#plRecover").onclick = () => recoverPlaylists();
   $("#plBeliefs").onclick = () => {
     const lang = S.settings.lang, items = [];
     for (const [name, ref] of BELIEFS) { const r = Ref.parse(ref); if (r) items.push({ lang, book: r.book, chapter: r.chapter, start: r.verse, end: r.end || r.verse, note: name }); }
@@ -918,8 +936,8 @@ function renderPlaylists(v) {
   v.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); setTab("study"); playPlaylistItem(b.dataset.play, 0); });
   v.querySelectorAll("[data-loop]").forEach(c => c.onchange = () => { S.playlists.find(p => p.id === c.dataset.loop).loop = c.checked; savePlaylists(); });
   v.querySelectorAll("[data-ren]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.ren); const n = prompt("Novo nome:", p.name); if (n) { p.name = n; savePlaylists(); render(); } });
-  v.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.rm); if (confirm(`Apagar a playlist "${p.name}"?`)) { if (p.builtin) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), p.id]; saveSettings(); } S.playlists = S.playlists.filter(x => x !== p); savePlaylists(); render(); } });
-  v.querySelectorAll("[data-rmsrc]").forEach(b => b.onclick = () => { const src = b.dataset.rmsrc; const n = S.playlists.filter(p => p.source === src).length; if (confirm(`Apagar as ${n} playlists de "${src}"?`)) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), ...S.playlists.filter(p => p.source === src && p.builtin).map(p => p.id)]; saveSettings(); S.playlists = S.playlists.filter(p => p.source !== src); savePlaylists(); render(); } });
+  v.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.rm); if (confirm(`Apagar a playlist "${p.name}"?`)) { if (p.builtin) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), p.id]; saveSettings(); } (S.deletedPl ||= new Set()).add(p.id); S.playlists = S.playlists.filter(x => x !== p); savePlaylists(); render(); } });
+  v.querySelectorAll("[data-rmsrc]").forEach(b => b.onclick = () => { const src = b.dataset.rmsrc; const n = S.playlists.filter(p => p.source === src).length; if (confirm(`Apagar as ${n} playlists de "${src}"?`)) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), ...S.playlists.filter(p => p.source === src && p.builtin).map(p => p.id)]; saveSettings(); S.playlists.filter(p => p.source === src).forEach(p => (S.deletedPl ||= new Set()).add(p.id)); S.playlists = S.playlists.filter(p => p.source !== src); savePlaylists(); render(); } });
 }
 // Playlists que vêm com o site (gramática): entram sozinhas e se atualizam; apagadas pelo usuário não voltam
 async function loadBuiltinPlaylists() {
@@ -1109,7 +1127,7 @@ async function boot() {
     // os nomes são relidos a cada abertura: melhorias do leitor valem para áudios já importados
     for (const t of S.tracks) t.ref = Ref.fromPath(t.path || t.name);
     await loadUserEditions();
-  } catch (e) { toast("Erro ao abrir o armazenamento: " + e.message, 6000); }
+  } catch (e) { S.storageFailed = true; toast("Erro ao abrir o armazenamento: " + e.message + ". Feche e abra o app.", 8000); }
   buildLib();
   setTab("study");
   const [idx, diff, auto] = await Promise.all(["texts/index.json", "texts/difficulty.json", "texts/verse_times_auto.json"].map(u => fetch(u).then(r => r.json()).catch(() => ({}))));
