@@ -204,6 +204,13 @@ const Ref = {
     // livros de um só capítulo: "Jd 19" = Judas 1:19
     if (r && SINGLE_CHAPTER.includes(r.book) && !r.verse && r.chapter > 1 && !/___\d+_/.test(title)) return { book: r.book, chapter: 1, verse: r.chapter, end: null };
     if (r) return r;
+    // "Áudio MP3 9" dentro da pasta "1 Pedro 1" -> 1 Pe 1:9 (pasta = livro + capítulo, número = versículo)
+    const parent = (parts[parts.length - 1] || "").trim();
+    let mv = title.match(/(\d{1,3})\s*$/);
+    if (mv && parent) {
+      const pr = Ref.parse(parent);
+      if (pr && !pr.verse && pr.chapter > 0) return { book: pr.book, chapter: pr.chapter, verse: +mv[1], end: null };
+    }
     // "7", "019", "Genesis 1 (11)" -> capítulo; livro vem da pasta
     let m = title.match(/^(\d{1,3})$/) || title.match(/\((\d{1,3})\)$/) || title.match(/^[A-Za-z]{1,4}[_ ]?(\d{1,3})$/);
     if (m) { const b = Ref.bookFromFolders(parts); if (b) return { book: b, chapter: +m[1], verse: null, end: null }; }
