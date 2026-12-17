@@ -17,14 +17,14 @@ const DB = (() => {
       r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); dbp = null; }; db.onclose = () => { dbp = null; }; resolve(db); };
       r.onerror = () => { dbp = null; reject(r.error); };
       r.onblocked = () => { dbp = null; reject(new Error("armazenamento bloqueado — feche outras janelas do app")); };
-      setTimeout(() => { dbp = null; reject(new Error("o armazenamento do iPhone não respondeu")); }, 10000);
+      setTimeout(() => { dbp = null; reject(new Error("o armazenamento do iPhone não abriu (20 s)")); }, 20000);
     });
     return dbp;
   }
   // Tenta de novo uma vez, reabrindo a conexão (o iOS às vezes derruba a conexão do IndexedDB)
-  async function run(fn, ms = 8000) {
-    const once = () => Promise.race([open().then(fn), new Promise((_, rej) => setTimeout(() => rej(new Error("o armazenamento do iPhone não respondeu")), ms))]);
-    try { return await once(); } catch (e) { dbp = null; return await once(); }
+  async function run(fn, ms = 15000, retry = true) {
+    const once = () => Promise.race([open().then(fn), new Promise((_, rej) => setTimeout(() => rej(new Error("o armazenamento do iPhone não respondeu em " + Math.round(ms / 1000) + " s")), ms))]);
+    try { return await once(); } catch (e) { if (!retry) throw e; dbp = null; return await once(); }
   }
   const done = tx => new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error("abortado")); });
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -39,7 +39,7 @@ const DB = (() => {
     putTracks(items) {
       return run(db => { const tx = db.transaction(["tracks", "blobs"], "readwrite");
         for (const it of items) { tx.objectStore("tracks").put(it.meta); tx.objectStore("blobs").put(it.blob, it.meta.id); }
-        return done(tx); }, 120000);
+        return done(tx); }, 180000, false);
     },
     deleteTracks(ids) {
       return run(db => { const tx = db.transaction(["tracks", "blobs"], "readwrite");
