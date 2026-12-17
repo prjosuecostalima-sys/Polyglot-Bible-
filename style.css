@@ -153,3 +153,13 @@ mark { background: rgba(255,214,10,.35); color: inherit; border-radius: 4px; pad
 .vstrip button.on { background: var(--accent); color: #fff; }
 .vstrip button.sel { outline: 2px solid var(--orange); outline-offset: -2px; }
 .vstrip button.noaud { opacity: .4; }
+/* 2.1: controles e modos compactos */
+.card.now .seg button { padding: 6px 2px; font-size: 14px; }
+.card.now .repsel { padding: 6px 8px; font-size: 14px; }
+.card.now .controls { gap: 6px; margin-top: 6px; }
+.card.now .controls button { font-size: 17px; padding: 7px 0; }
+.card.now .controls .play { font-size: 19px; }
+.card.now .opts { margin-top: 6px; }
+.card.now .opts select { padding: 6px 8px; font-size: 14px; }
+.card.now .row > button { padding: 6px 10px; font-size: 14px; }
+.card.now .progress { margin-top: 4px; }

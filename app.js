@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.0";
+const VERSION = "web 2.1";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -706,10 +706,10 @@ function renderStudy(v) {
     <div class="row" style="margin-top:8px;flex-wrap:wrap">
       <button onclick="openCar()">🚗 Carro</button>
       <button onclick="addToPlaylist({lang:'${lang}',book:'${book}',chapter:${chapter},start:${p && !p.whole ? p.start : null},end:${p && !p.whole ? p.end : null}})">+ Playlist</button>
-      <span class="muted small grow" style="text-align:right">${a ? (a.kind === "verses" ? "🔊 áudio por versículo" : "🔊 áudio por capítulo") : "⚠️ sem áudio neste idioma"}</span>
+      ${a ? "" : `<span class="muted small grow" style="text-align:right">⚠️ sem áudio neste idioma</span>`}
     </div>
   </div>
-  <div class="label" style="margin:14px 4px 2px">${esc(Books.name(book))} ${chapter} — ${mode === "chapter" ? "toque num versículo para tocar a partir dele" : mode === "verse" ? "toque no versículo que quer repetir" : "toque no primeiro e no último versículo do trecho"}</div>
+  <div class="label" style="margin:14px 4px 2px">${esc(Books.name(book))} ${chapter}</div>
   <div class="verses ${cls}" style="--text-size:${S.settings.textSize}px">
     ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${p && ctx && sel && n >= sel[0] && n <= sel[1] ? highlightForm(t, ctx.form) : esc(t)}${trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""}</div>`).join("")
       : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (book && !Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
@@ -748,10 +748,9 @@ function renderControls() {
       <button class="play" onclick="toggle()">${playing ? "❚❚" : "▶︎"}</button>
       <button onclick="stepVerse(1)" aria-label="Próximo versículo">▶︎</button><button onclick="stepChapter(1)" aria-label="Próximo capítulo">⏭</button>
     </div>
-    <div class="row muted small" style="justify-content:space-between;margin-top:2px"><span>cap.</span><span>versículo</span><span></span><span>versículo</span><span>cap.</span></div>
     <div class="opts" style="grid-template-columns:1fr 1fr">
-      <select id="oSpeed">${[0.6, 0.75, 0.85, 1, 1.15, 1.25, 1.5].map(v => `<option value="${v}"${v === S.settings.speed ? " selected" : ""}>Velocidade ${v}×</option>`).join("")}</select>
-      <select id="oGap">${[0, 1, 2, 3, 5].map(v => `<option value="${v}"${v === S.settings.gap ? " selected" : ""}>Pausa: ${v}s</option>`).join("")}</select>
+      <select id="oSpeed">${[0.6, 0.75, 0.85, 1, 1.15, 1.25, 1.5].map(v => `<option value="${v}"${v === S.settings.speed ? " selected" : ""}>⏩ ${v}×</option>`).join("")}</select>
+      <select id="oGap">${[0, 1, 2, 3, 5].map(v => `<option value="${v}"${v === S.settings.gap ? " selected" : ""}>⏸ pausa ${v}s</option>`).join("")}</select>
     </div>`;
   $("#prog").oninput = e => seekTo(+e.target.value);
   $("#oSpeed").onchange = e => { S.settings.speed = +e.target.value; audio.playbackRate = S.settings.speed; saveSettings(); };
@@ -765,7 +764,7 @@ function updateProgress() {
 function renderMini() {
   updateStatus();
   const m = $("#mini");
-  if (!P.passage || !P.kind || (S.tab === "study" && S.ctlVisible !== false && $("#ctl"))) { m.hidden = true; return; }
+  if (!P.passage || !P.kind || (S.tab === "study" && $("#ctl"))) { m.hidden = true; return; }
   m.hidden = false;
   m.innerHTML = `<span class="ref" onclick="setTab('study')">${esc(curRef())} <span class="muted">${esc(LANG[P.passage.lang].pt)}</span></span>
     <button onclick="stepVerse(-1)">◀︎</button><button onclick="toggle()">${!audio.paused || P.gapTimer ? "❚❚" : "▶︎"}</button><button onclick="stepVerse(1)">▶︎</button>`;
