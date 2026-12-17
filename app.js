@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.9";
+const VERSION = "web 2.0";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -322,7 +322,7 @@ async function openPassage(lang, book, chapter, start = null, end = null, opts =
   P.repeatCount = 0;
   S.view = { lang, book, chapter };
   S.settings.lang = lang; saveSettings();
-  if (!a) { P.kind = null; P.items = []; P.verse = P.passage.start; pause(); render(); if (opts.autoplay) skipOrWarn(opts, "Sem áudio para " + Ref.short({ book, chapter, verse: start, end }) + " em " + LANG[lang].pt); return; }
+  if (!a) { P.kind = null; P.items = []; P.verse = opts.from || P.passage.start; pause(); render(); if (opts.autoplay) skipOrWarn(opts, "Sem áudio para " + Ref.short({ book, chapter, verse: start, end }) + " em " + LANG[lang].pt); return; }
   P.kind = a.kind; S.skipped = 0;
   if (a.kind === "verses") {
     let vs = a.verses;
@@ -485,8 +485,8 @@ function seekTo(sec) { if (P.kind) { audio.currentTime = sec; } }
 function onVerseChange() {
   document.querySelectorAll(".v.on").forEach(e => e.classList.remove("on"));
   const el = document.getElementById("v" + P.verse);
-  if (el) { el.classList.add("on"); if (S.tab === "study" && !S.noScroll) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
-  renderMini(); renderCar(); updateMedia();
+  if (el) el.classList.add("on");
+  updateNow(); renderMini(); renderCar(); updateMedia();
 }
 function updateMedia() {
   if (!("mediaSession" in navigator) || !P.passage) return;
@@ -619,11 +619,46 @@ function statusLine(p) {
   return (audio.paused && !P.gapTimer ? "Pronto: " : "Tocando: ") + what + r;
 }
 
+// Por que este texto está tocando: categoria/nota do item da playlist
+function nowContext() {
+  const pl = P.playlist && S.playlists.find(x => x.id === P.playlist.id); if (!pl) return null;
+  const it = pl.items[P.playlist.index] || {};
+  const reason = it.note || pl.name.replace(/\s*\(p\. [\d-]+\)$/, "");
+  const page = it.page || pl.page;
+  const link = pl.link ? pl.link.replace(/p\+\d+$/, "p+" + page) : null;
+  const form = (it.note || "").match(/—\s*(\S+)\s*\(/);
+  return { pl, it, reason, page, link, form: form ? form[1] : null, sub: it.note && pl.group ? pl.name : (pl.group || "") };
+}
+function highlightForm(text, form) {
+  const t = esc(text); if (!form) return t;
+  const f = esc(form).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return t.replace(new RegExp("(^|[\\s(“\"'·,;.])(" + f + ")(?=[\\s,.;·:!?”\"')]|$)", "gu"), '$1<mark>$2</mark>');
+}
+function nowRefText() {
+  const p = P.passage; if (!p) return S.view ? Books.abbr(S.view.book) + " " + S.view.chapter : "";
+  if (!p.whole && p.end !== p.start) return `${Books.abbr(p.book)} ${p.chapter}:${p.start}–${p.end}`;
+  return `${Books.abbr(p.book)} ${p.chapter}:${P.verse}`;
+}
+function nowVersesHtml() {
+  const p = P.passage; if (!p || !S.view) return "";
+  const ed = editionFor(p.lang, p.book), vv = versesOf(ed, p.book + "." + p.chapter); if (!vv) return "";
+  const tr = p.lang !== "English" && S.settings.showTr ? translationEdition(p.book) : null, tvv = tr ? versesOf(tr, p.book + "." + p.chapter) : null;
+  const trMap = tvv ? Object.fromEntries(tvv) : {};
+  const nums = !p.whole && p.end !== p.start ? vv.filter(([n]) => n >= p.start && n <= p.end) : vv.filter(([n]) => n === P.verse);
+  const ctx = nowContext();
+  return nums.map(([n, t]) => `<div class="nowv"><span class="n">${n}</span>${highlightForm(t, ctx && ctx.form)}${trMap[n] ? `<div class="nowtr">${esc(trMap[n])}</div>` : ""}</div>`).join("");
+}
+function updateNow() {
+  const r = $("#nowRef"); if (r) r.textContent = nowRefText();
+  document.querySelectorAll("#vstrip button.on").forEach(b => b.classList.remove("on"));
+  const sb = document.querySelector(`#vstrip [data-vs="${P.verse}"]`); if (sb) { sb.classList.add("on"); const st = $("#vstrip"); if (st) st.scrollLeft = sb.offsetLeft - st.clientWidth / 2 + sb.clientWidth / 2; }
+  const t = $("#nowText"); if (t) t.innerHTML = nowVersesHtml();
+}
 function renderStudy(v) {
   $("#title").textContent = "Estudo";
   const lang = S.view ? S.view.lang : S.settings.lang;
   if (!S.view) {
-    v.innerHTML = `${langChips(lang)}<div class="card"><h2>Bem-vindo</h2><p class="muted">Escolha um capítulo na aba <b>Capítulos</b>. Para ouvir, importe os áudios do seu iCloud (aba Capítulos → Importar). Os textos já estão aqui.</p>
+    v.innerHTML = `${langChips(lang)}<div class="card"><h2>Bem-vindo</h2><p class="muted">Escolha um capítulo na aba <b>Capítulos</b> ou uma playlist. Para ouvir, importe os áudios do seu iCloud (aba Capítulos → Importar). Os textos já estão aqui.</p>
       <button class="primary" onclick="setTab('chapters')">Escolher capítulo</button></div>`;
     bindLangChips(v, switchLang); return;
   }
@@ -637,12 +672,30 @@ function renderStudy(v) {
   const p = P.passage && P.passage.book === book && P.passage.chapter === chapter && P.passage.lang === lang ? P.passage : null;
   const sel = p && !p.whole ? [p.start, p.end] : S.rangeStart ? [S.rangeStart, S.rangeStart] : null;
   const rtl = LANG[lang].rtl, cls = rtl ? "rtl" : lang === "Greek" ? "greek" : "";
-  const mode = S.settings.mode, reps = S.settings.repeats;
+  const mode = p ? (p.whole ? "chapter" : p.start === p.end ? "verse" : "range") : S.settings.mode, reps = S.settings.repeats;
+  const ctx = p ? nowContext() : null;
   const syncNote = a && a.kind === "chapter" && a.files.length > 1 ? `<div class="warn">Capítulo em ${a.files.length} partes: sem acompanhamento por versículo.</div>` : "";
   v.innerHTML = `
   <div class="stickybar">
     ${langChips(lang)}
-    <div class="row" style="gap:6px">
+    ${a && a.kind === "chapter" && a.files.length === 1 && p ? `<div class="row markrow"><button class="primary grow" id="markBtn" onclick="markNext()">⏱ Marcar início do v. ${nextMarkVerse() || 1}</button><button onclick="undoMark()" title="Desfazer a última marca">↩︎</button><button onclick="adjustRest()" title="Recalcular o resto do capítulo com as suas marcas">↻</button></div>` : ""}
+  </div>
+  <div class="card now">
+    <div class="row"><div class="nowref grow" id="nowRef">${esc(nowRefText())}</div>
+      <div style="text-align:right"><div class="muted">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</div><button class="ghost" onclick="setTab('chapters')">Trocar</button></div></div>
+    ${ctx ? `<div class="why${ctx.it.flag === "disputed" ? " disputed" : ""}">
+        <div class="whysub">${esc(ctx.sub)} · ${P.playlist.index + 1} de ${ctx.pl.items.length}</div>
+        <div class="whymain">${esc(ctx.reason)}</div>
+        <div class="whyrow">${ctx.it.flag === "disputed" ? `<span class="tag" style="color:var(--orange)">discutível</span>` : ""}${ctx.it.flag === "cf" ? `<span class="tag">veja também</span>` : ""}
+          ${ctx.page ? `<span class="muted small">p. ${ctx.page}</span>` : ""}${ctx.link ? `<a href="${esc(ctx.link)}" target="_blank" rel="noopener">📖 Abrir no Logos</a>` : ""}
+          <span class="grow"></span><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${Math.max(0, P.playlist.index - 1)})">◀︎ item</button><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${P.playlist.index + 1})">item ▶︎</button></div>
+      </div>` : ""}
+    <div class="vstrip" id="vstrip">${(vv ? vv.map(x => x[0]) : versesAvailable()).map(n => `<button data-vs="${n}" class="${p && n === P.verse ? "on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}${a && a.kind === "verses" && !a.verses.some(x => x[0] === n) ? " noaud" : ""}">${n}</button>`).join("")}</div>
+    <div class="nowtext ${cls}" id="nowText">${nowVersesHtml() || `<div class="muted">Escolha um versículo acima (${mode === "chapter" ? "toca o capítulo a partir dele" : mode === "verse" ? "repete o versículo" : "toque no primeiro e no último"}).</div>`}</div>
+    <div class="status" id="status">${esc(statusLine(p))}</div>
+    ${syncNote}
+    <div id="ctl"></div>
+    <div class="row" style="gap:6px;margin-top:10px">
       <div class="seg grow" id="mode">
         <button data-m="chapter" class="${mode === "chapter" ? "on" : ""}">Capítulo</button>
         <button data-m="verse" class="${mode === "verse" ? "on" : ""}">Versículo</button>
@@ -650,33 +703,30 @@ function renderStudy(v) {
       </div>
       <select id="repSel" class="repsel">${[[1, "1×"], [3, "3×"], [5, "5×"], [10, "10×"], [0, "∞"]].map(([n, l]) => `<option value="${n}"${n === reps ? " selected" : ""}>🔁 ${l}</option>`).join("")}</select>
     </div>
-    <div class="status" id="status">${esc(statusLine(p))}</div>
-    ${a && a.kind === "chapter" && a.files.length === 1 && p ? `<div class="row markrow"><button class="primary grow" id="markBtn" onclick="markNext()">⏱ Marcar início do v. ${nextMarkVerse() || 1}</button><button onclick="undoMark()" title="Desfazer a última marca">↩︎</button><button onclick="adjustRest()" title="Recalcular o resto do capítulo com as suas marcas">↻</button></div>` : ""}
-  </div>
-  <div class="card">
-    <div class="passage"><span class="big">${esc(Books.abbr(book))} ${chapter}</span><span class="muted grow">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</span>
-      <button class="ghost" onclick="setTab('chapters')">Trocar</button></div>
-    <div class="muted small">${a ? (a.kind === "verses" ? `🔊 áudio por versículo` : `🔊 áudio por capítulo`) : "⚠️ Sem áudio importado neste idioma"}${ed ? " · " + esc(ed.name) : ""}</div>
-    ${syncNote}
-    ${(() => { const pl = P.playlist && S.playlists.find(x => x.id === P.playlist.id); if (!pl || !p) return ""; const it = pl.items[P.playlist.index] || {};
-      return `<div class="plctx"><b>${esc(pl.name)}</b> · item ${P.playlist.index + 1} de ${pl.items.length}${it.flag === "disputed" ? ` · <span style="color:var(--orange)">discutível</span>` : it.flag === "cf" ? " · veja também" : ""}${pl.link ? ` · <a href="${esc(pl.link)}" target="_blank" rel="noopener">📖 Logos p. ${pl.page}</a>` : ""}</div>`; })()}
-    <div id="ctl"></div>
     <div class="row" style="margin-top:8px;flex-wrap:wrap">
       <button onclick="openCar()">🚗 Carro</button>
       <button onclick="addToPlaylist({lang:'${lang}',book:'${book}',chapter:${chapter},start:${p && !p.whole ? p.start : null},end:${p && !p.whole ? p.end : null}})">+ Playlist</button>
-
+      <span class="muted small grow" style="text-align:right">${a ? (a.kind === "verses" ? "🔊 áudio por versículo" : "🔊 áudio por capítulo") : "⚠️ sem áudio neste idioma"}</span>
     </div>
   </div>
-  <div class="muted small" style="margin:4px 4px 0">${mode === "chapter" ? "Toque num versículo para tocar o capítulo a partir dele." : mode === "verse" ? "Toque no versículo que quer repetir." : "Toque no primeiro e depois no último versículo do trecho."}</div>
+  <div class="label" style="margin:14px 4px 2px">${esc(Books.name(book))} ${chapter} — ${mode === "chapter" ? "toque num versículo para tocar a partir dele" : mode === "verse" ? "toque no versículo que quer repetir" : "toque no primeiro e no último versículo do trecho"}</div>
   <div class="verses ${cls}" style="--text-size:${S.settings.textSize}px">
-    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${esc(t)}${trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""}</div>`).join("")
+    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${p && ctx && sel && n >= sel[0] && n <= sel[1] ? highlightForm(t, ctx.form) : esc(t)}${trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""}</div>`).join("")
       : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (book && !Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
   </div>`;
   bindLangChips(v, switchLang);
   v.querySelectorAll("[data-m]").forEach(b => b.onclick = () => setMode(b.dataset.m));
   $("#repSel").onchange = e => { S.settings.repeats = +e.target.value; P.repeatCount = 0; saveSettings(); updateStatus(); renderCar(); };
   v.querySelectorAll(".v").forEach(el => el.onclick = () => tapVerse(+el.dataset.v));
+  v.querySelectorAll("[data-vs]").forEach(b => b.onclick = () => tapVerse(+b.dataset.vs));
+  const cur = v.querySelector("#vstrip .on"); if (cur) cur.scrollIntoView({ inline: "center", block: "nearest" });
   renderControls();
+  // mini player na aba Estudo só aparece quando os controles saem da tela
+  if (window.IntersectionObserver) {
+    if (S.ctlObs) S.ctlObs.disconnect();
+    S.ctlObs = new IntersectionObserver(es => { S.ctlVisible = es[0].isIntersecting; renderMini(); });
+    const c = $("#ctl"); if (c) S.ctlObs.observe(c);
+  }
 }
 function updateStatus() {
   updateMarkBtn();
@@ -715,7 +765,7 @@ function updateProgress() {
 function renderMini() {
   updateStatus();
   const m = $("#mini");
-  if (!P.passage || !P.kind) { m.hidden = true; return; }
+  if (!P.passage || !P.kind || (S.tab === "study" && S.ctlVisible !== false && $("#ctl"))) { m.hidden = true; return; }
   m.hidden = false;
   m.innerHTML = `<span class="ref" onclick="setTab('study')">${esc(curRef())} <span class="muted">${esc(LANG[P.passage.lang].pt)}</span></span>
     <button onclick="stepVerse(-1)">◀︎</button><button onclick="toggle()">${!audio.paused || P.gapTimer ? "❚❚" : "▶︎"}</button><button onclick="stepVerse(1)">▶︎</button>`;
