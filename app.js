@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.4";
+const VERSION = "web 2.5";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -983,14 +983,20 @@ async function importPlaylists(file) {
 
 async function storageInfo() {
   const el = $("#storInfo"); if (!el) return;
-  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-  let used = "?", quota = "?", pers = "?";
-  try { const e = await navigator.storage.estimate(); used = (e.usage / 1e9).toFixed(2) + " GB"; quota = (e.quota / 1e9).toFixed(1) + " GB"; } catch (e) {}
-  try { pers = (await navigator.storage.persisted()) ? "sim ✅" : "não ⚠️"; } catch (e) {}
+  const to = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(undefined), ms))]);
+  let standalone = false; try { standalone = !!navigator.standalone || matchMedia("(display-mode: standalone)").matches; } catch (e) {}
   const by = {}; for (const t of S.tracks) by[t.lang] = (by[t.lang] || 0) + 1;
-  el.innerHTML = `Aberto pelo: <b>${standalone ? "ícone da Tela de Início ✅" : "Safari ⚠️ (os dados do Safari são separados dos do ícone)"}</b><br>
-    Usado: <b>${used}</b> de ${quota} · Protegido contra limpeza: <b>${pers}</b><br>
+  const show = (used, quota, pers) => {
+    el.innerHTML = `Aberto pelo: <b>${standalone ? "ícone da Tela de Início ✅" : "Safari ⚠️ (dados separados dos do ícone)"}</b><br>
+    Endereço: ${esc(location.host + location.pathname)}<br>
+    Usado: <b>${used}</b>${quota ? " de " + quota : ""} · Protegido contra limpeza: <b>${pers}</b><br>
     Áudios: ${Object.entries(by).map(([l, n]) => `${esc(LANG[l] ? LANG[l].pt : l)} ${n}`).join(" · ") || "nenhum"} · Playlists: ${S.playlists.length}`;
+  };
+  show("?", "", "?");
+  let used = "?", quota = "", pers = "?";
+  try { const e = await to(navigator.storage.estimate(), 3000); if (e) { used = (e.usage / 1e9).toFixed(2) + " GB"; quota = (e.quota / 1e9).toFixed(1) + " GB"; } } catch (e) {}
+  try { const p = await to(navigator.storage.persisted(), 3000); pers = p === undefined ? "?" : p ? "sim ✅" : "não ⚠️"; } catch (e) {}
+  show(used, quota, pers);
 }
 async function renderSettings(v) {
   $("#title").textContent = "Ajustes";
