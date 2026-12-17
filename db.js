@@ -3,10 +3,11 @@
 
 const DB = (() => {
   let dbp = null;
+  let NAME = "polyglot"; try { NAME = localStorage.getItem("pgdb") || "polyglot"; } catch (e) {}
   function open() {
     if (dbp) return dbp;
     dbp = new Promise((resolve, reject) => {
-      const r = indexedDB.open("polyglot", 1);
+      const r = indexedDB.open(NAME, 1);
       r.onupgradeneeded = () => {
         const db = r.result;
         if (!db.objectStoreNames.contains("tracks")) db.createObjectStore("tracks", { keyPath: "id" });
@@ -45,6 +46,14 @@ const DB = (() => {
       return run(db => { const tx = db.transaction(["tracks", "blobs"], "readwrite");
         for (const id of ids) { tx.objectStore("tracks").delete(id); tx.objectStore("blobs").delete(id); }
         return done(tx); }, 60000);
+    },
+    name() { return NAME; },
+    // Troca para um banco novo (o antigo fica no iPhone, mas deixa de ser usado)
+    switchToNew() { const n = "polyglot-" + Date.now().toString(36); try { localStorage.setItem("pgdb", n); } catch (e) {} NAME = n; dbp = null; return n; },
+    // Testa se o IndexedDB inteiro responde (banco descartável)
+    probe(ms = 8000) {
+      return Promise.race([new Promise((res, rej) => { const r = indexedDB.open("pg-probe-" + Date.now(), 1); r.onupgradeneeded = () => r.result.createObjectStore("s"); r.onsuccess = () => { const n = r.result.name; r.result.close(); indexedDB.deleteDatabase(n); res(true); }; r.onerror = () => rej(r.error); }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("IndexedDB inteiro travado")), ms))]);
     },
     kvGet(key) { return DB.get("kv", key); },
     kvSet(key, value) { return DB.put("kv", value, key); }

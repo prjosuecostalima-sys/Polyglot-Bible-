@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 2.9";
+const VERSION = "web 3.0";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1043,7 +1043,12 @@ async function renderSettings(v) {
       const b = new Blob([new Uint8Array(2e6)]); const t1 = performance.now();
       await DB.put("kv", b, "_testblob"); await DB.del("kv", "_testblob");
       o.textContent += " · gravar 2 MB: OK (" + Math.round(performance.now() - t1) + " ms)";
-    } catch (e) { o.textContent = "❌ Falhou depois de " + ms() + ": " + e.message; }
+    } catch (e) {
+      o.innerHTML = "❌ Falhou depois de " + ms() + ": " + esc(e.message) + "<br>Testando um banco novo…";
+      try { await DB.probe(); o.innerHTML += `<br>✅ Um banco novo funciona: o problema é só o banco antigo (${esc(DB.name())}).<br><button id="storNew" class="primary" style="margin-top:6px">Começar com armazenamento novo</button><br><span class="muted">Os áudios e playlists do banco antigo não aparecem mais (hoje já não aparecem). Depois reimporte os zips e as playlists.</span>`;
+        $("#storNew").onclick = () => { DB.switchToNew(); toast("Pronto. Reabrindo…", 2000); setTimeout(() => location.reload(), 800); };
+      } catch (e2) { o.innerHTML += "<br>❌ Nem um banco novo responde: o armazenamento do Safari está travado. Reinicie o iPhone. Se continuar, apague o ícone do app da Tela de Início e adicione de novo pelo Safari."; }
+    }
   };
   $("#sSize").oninput = e => { st.textSize = +e.target.value; saveSettings(); e.target.previousElementSibling.textContent = `Tamanho do texto: ${st.textSize}px`; };
   $("#sTr").onchange = e => { st.showTr = e.target.checked; saveSettings(); };
