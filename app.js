@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.6";
+const VERSION = "web 1.7";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -125,6 +125,50 @@ function chapterList(lang) {
 }
 function difficultyRank(lang, key) { const d = S.difficulty[LANG[lang].pt]; if (!d) return null; const i = d.indexOf(key); return i < 0 ? null : i + 1; }
 
+// ---------- Etiquetas ID3 (título gravado dentro do MP3) ----------
+async function readId3(blob) {
+  try {
+    const head = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
+    const out = {};
+    const dec = (enc, b) => {
+      if (enc === 0) return Array.from(b, c => String.fromCharCode(c)).join("");
+      if (enc === 3) return new TextDecoder("utf-8").decode(b);
+      if (enc === 1) return new TextDecoder(b[0] === 0xfe ? "utf-16be" : "utf-16le").decode(b.subarray(2));
+      return new TextDecoder("utf-16be").decode(b);
+    };
+    if (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) {
+      const ver = head[3], size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9];
+      let p = 10; const end = Math.min(10 + size, head.length);
+      while (p + 10 < end) {
+        const id = String.fromCharCode(head[p], head[p + 1], head[p + 2], head[p + 3]);
+        if (!/^[A-Z0-9]{4}$/.test(id)) break;
+        const len = ver === 4 ? (head[p + 4] << 21) | (head[p + 5] << 14) | (head[p + 6] << 7) | head[p + 7] : (head[p + 4] << 24) | (head[p + 5] << 16) | (head[p + 6] << 8) | head[p + 7];
+        if (len <= 0 || p + 10 + len > head.length) break;
+        if (["TIT2", "TALB", "TRCK"].includes(id)) {
+          const b = head.subarray(p + 11, p + 10 + len);
+          out[{ TIT2: "title", TALB: "album", TRCK: "track" }[id]] = dec(head[p + 10], b).replace(/\u0000/g, "").trim();
+        }
+        p += 10 + len;
+      }
+    }
+    if (!out.title && blob.size > 128) {
+      const t = new Uint8Array(await blob.slice(blob.size - 128).arrayBuffer());
+      if (t[0] === 0x54 && t[1] === 0x41 && t[2] === 0x47) {
+        const str = (a, b) => Array.from(t.subarray(a, b), c => String.fromCharCode(c)).join("").replace(/\u0000/g, "").trim();
+        out.title = str(3, 33); out.album = str(63, 93);
+      }
+    }
+    return out;
+  } catch (e) { return {}; }
+}
+// Para arquivos sem referência no nome: tenta o título gravado no MP3
+async function refFromTags(t) {
+  if (!t.tags) { const blob = await DB.get("blobs", t.id); t.tags = blob ? await readId3(blob) : {}; await DB.put("tracks", t); }
+  const g = t.tags || {};
+  for (const s of [g.title, (g.album || "") + " " + (g.title || "")]) { const r = s && (Ref.fromTitle(s.trim()) || Ref.parse(s.trim())); if (r) return r; }
+  return null;
+}
+
 // ---------- Importação de áudios ----------
 const AUDIO_RE = /\.(mp3|m4a|wav|aac|flac|mp4)$/i;
 const skipName = n => { const base = n.split("/").pop(); return base.startsWith(".") || n.startsWith("__MACOSX/") || n.includes("/__MACOSX/"); };
@@ -163,12 +207,13 @@ async function importFiles(fileList, lang) {
     const k = lang + "|" + it.name + "|" + it.size;
     if (known.has(k)) { skipped++; continue; }
     known.add(k);
-    const ref = Ref.fromPath(it.path);
-    if (!ref) unknown++;
+    let ref = Ref.fromPath(it.path), tags;
     try {
       let blob = await it.blob();
       if (!blob.type) blob = new Blob([blob], { type: /\.m4a$/i.test(it.name) ? "audio/mp4" : "audio/mpeg" });
-      batch.push({ meta: { id: uid(), lang, name: it.name, path: it.path, size: it.size, ref, manual: null, added: Date.now() }, blob });
+      if (!ref) { tags = await readId3(blob); for (const s of [tags.title, (tags.album || "") + " " + (tags.title || "")]) { const r = s && (Ref.fromTitle(s.trim()) || Ref.parse(s.trim())); if (r) { ref = null; tags.ref = r; break; } } }
+      if (!ref && !(tags && tags.ref)) unknown++;
+      batch.push({ meta: { id: uid(), lang, name: it.name, path: it.path, size: it.size, ref, manual: tags && tags.ref ? tags.ref : null, tags: tags || null, added: Date.now() }, blob });
       added++;
     } catch (e) { failed++; }
     if (batch.length >= 15) await flush();
@@ -727,7 +772,10 @@ function renderChapters(v) {
   </div>
   ${unknown.length ? `<div class="card"><h2>⚠️ ${unknown.length} arquivos sem referência</h2>
     <p class="muted small">O app não achou livro/capítulo no nome. Se forem áudios sem uso, apague todos; se não, corrija um por um.</p>
-    <button class="danger" id="rmUnknown" style="width:100%;margin-bottom:6px">Apagar os ${unknown.length} do app</button><ul class="list">${unknown.slice(0, 30).map(t => `<li><div class="t">${esc(t.name)}<div class="sub">${esc(t.path)}</div></div><button data-fix="${t.id}">Corrigir</button></li>`).join("")}</ul></div>` : ""}
+    <div class="row" style="gap:6px;margin-bottom:6px"><button class="primary grow" id="readTags">🏷 Ler títulos dos MP3</button><button class="danger grow" id="rmUnknown">Apagar os ${unknown.length}</button></div>
+    ${(() => { const folders = {}; for (const t of unknown) { const f = t.path.split("/").slice(0, -1).join("/") || "(sem pasta)"; (folders[f] = folders[f] || []).push(t); }
+      return Object.entries(folders).map(([f, ts]) => `<div class="row small" style="margin:8px 0 2px"><b class="grow">📁 ${esc(f)} (${ts.length})</b><button class="ghost" data-batch="${esc(f)}">Corrigir pasta</button></div>
+      <ul class="list">${ts.slice(0, 12).map(t => `<li><div class="t">${esc(t.name)}${t.tags && t.tags.title ? `<div class="sub">título no MP3: ${esc(t.tags.title)}</div>` : ""}</div><button data-fix="${t.id}">Corrigir</button></li>`).join("")}${ts.length > 12 ? `<li class="muted small">… mais ${ts.length - 12}</li>` : ""}</ul>`).join(""); })()}</div>` : ""}
   <div class="card"><ul class="list">${list.slice(0, 400).map(x => {
     const a = chapterAudio(lang, x.key), r = difficultyRank(lang, x.key);
     const playingNow = P.passage && P.passage.lang === lang && P.passage.book === x.book && P.passage.chapter === x.chapter;
@@ -748,6 +796,26 @@ function renderChapters(v) {
     for (let i = 0; i < ids.length; i += 200) await DB.deleteTracks(ids.slice(i, i + 200));
     const set = new Set(ids); S.tracks = S.tracks.filter(t => !set.has(t.id)); buildLib(); render(); toast(`${ids.length} arquivos apagados.`);
   };
+  const rt = $("#readTags");
+  if (rt) rt.onclick = async () => {
+    let fixed = 0; showProgress("Lendo os títulos gravados nos MP3…", 0, unknown.length);
+    for (let i = 0; i < unknown.length; i++) { const t = unknown[i]; const r = await refFromTags(t); if (r) { t.manual = r; await DB.put("tracks", t); fixed++; } if (i % 5 === 0) showProgress("Lendo os títulos gravados nos MP3…", i + 1, unknown.length); }
+    hideProgress(); buildLib(); render(); toast(`${fixed} de ${unknown.length} reconhecidos pelo título do MP3.`, 5000);
+  };
+  v.querySelectorAll("[data-batch]").forEach(b => b.onclick = async () => {
+    const f = b.dataset.batch, ts = unknown.filter(t => (t.path.split("/").slice(0, -1).join("/") || "(sem pasta)") === f);
+    const ans = prompt(`Pasta "${f}" (${ts.length} arquivos).\nDigite o livro e o capítulo (ex.: 1Pe 2). O número no nome de cada arquivo vira o versículo.\nSe cada arquivo for um capítulo, digite só o livro (ex.: 1Pe).`);
+    if (!ans) return;
+    const r = Ref.parse(ans.trim()) || (Books.code(ans.trim()) ? { book: Books.code(ans.trim()), chapter: null } : null);
+    if (!r) { toast("Não entendi. Ex.: 1Pe 2"); return; }
+    let n = 0;
+    for (const t of ts) {
+      const m = t.name.replace(/\.[^.]+$/, "").match(/(\d{1,3})\D*$/); if (!m) continue;
+      t.manual = r.chapter ? { book: r.book, chapter: r.chapter, verse: +m[1], end: null } : { book: r.book, chapter: +m[1], verse: null, end: null };
+      await DB.put("tracks", t); n++;
+    }
+    buildLib(); render(); toast(`${n} arquivos corrigidos.`, 4000);
+  });
   v.querySelectorAll("[data-fix]").forEach(b => b.onclick = async () => {
     const t = S.tracks.find(x => x.id === b.dataset.fix);
     const ans = prompt(`Referência de "${t.name}" (ex.: Jo 3 para capítulo, Jo 3:16 para versículo):`); if (!ans) return;
