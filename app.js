@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.5";
+const VERSION = "web 1.6";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -277,14 +277,14 @@ async function openPassage(lang, book, chapter, start = null, end = null, opts =
   P.repeatCount = 0;
   S.view = { lang, book, chapter };
   S.settings.lang = lang; saveSettings();
-  if (!a) { P.kind = null; P.items = []; P.verse = P.passage.start; pause(); render(); if (opts.autoplay) toast("Sem áudio para este capítulo em " + LANG[lang].pt + "."); return; }
-  P.kind = a.kind;
+  if (!a) { P.kind = null; P.items = []; P.verse = P.passage.start; pause(); render(); if (opts.autoplay) skipOrWarn(opts, "Sem áudio para " + Ref.short({ book, chapter, verse: start, end }) + " em " + LANG[lang].pt); return; }
+  P.kind = a.kind; S.skipped = 0;
   if (a.kind === "verses") {
     let vs = a.verses;
     const first = opts.from || P.passage.start;
     if (!whole) vs = vs.filter(([v]) => v >= P.passage.start && v <= P.passage.end);
     P.items = vs; P.idx = Math.max(0, vs.findIndex(([v]) => v >= first));
-    if (!vs.length) { P.kind = null; render(); toast("Sem áudio para esse versículo."); return; }
+    if (!vs.length) { P.kind = null; render(); skipOrWarn(opts, "Sem áudio para " + Ref.short({ book, chapter, verse: P.passage.start, end: P.passage.end })); return; }
     P.verse = vs[P.idx][0];
   } else {
     P.items = a.files; P.idx = 0; P.verse = opts.from || P.passage.start; P.times = null;
@@ -293,6 +293,15 @@ async function openPassage(lang, book, chapter, start = null, end = null, opts =
   if (opts.autoplay !== false) await startItem(true);
 }
 
+// Numa playlist, um item sem áudio não para tudo: avisa e passa para o próximo.
+function skipOrWarn(opts, msg) {
+  if (opts && opts.playlist) {
+    toast(msg + " — pulando.", 2500);
+    S.skipped = (S.skipped || 0) + 1;
+    if (S.skipped > 25) { S.skipped = 0; toast("Muitos itens seguidos sem áudio. Importe os áudios deste idioma.", 5000); return; }
+    setTimeout(() => playPlaylistItem(opts.playlist.id, opts.playlist.index + 1), 1200);
+  } else toast(msg + ".", 3500);
+}
 async function loadTrack(track) {
   if (P.loadedTrack === track.id) return;
   const blob = await DB.get("blobs", track.id);
@@ -798,9 +807,15 @@ function renderPlaylists(v) {
 // Importa um arquivo de playlists ({source, playlists:[…]}). Playlists com o mesmo id são substituídas.
 async function importPlaylists(file) {
   try {
-    const d = JSON.parse(await file.text());
+    let txt;
+    if (/\.zip$/i.test(file.name)) {
+      const en = (await Zip.list(file)).find(e => /\.json$/i.test(e.name));
+      if (!en) throw new Error("o .zip não tem arquivo .json");
+      txt = await (await Zip.read(file, en)).text();
+    } else txt = await file.text();
+    const d = JSON.parse(txt.replace(/^\uFEFF/, ""));
     const list = Array.isArray(d) ? d : d.playlists;
-    if (!Array.isArray(list)) throw new Error("formato");
+    if (!Array.isArray(list)) throw new Error("não é um arquivo de playlists");
     let added = 0, replaced = 0;
     for (const p of list) {
       if (!p || !Array.isArray(p.items)) continue;
@@ -810,7 +825,7 @@ async function importPlaylists(file) {
     }
     await savePlaylists(); render();
     toast(`Playlists: ${added} novas` + (replaced ? `, ${replaced} atualizadas` : "") + ".", 5000);
-  } catch (e) { toast("Arquivo de playlists inválido."); }
+  } catch (e) { toast("Não consegui importar \"" + file.name + "\": " + e.message, 7000); }
 }
 
 async function renderSettings(v) {
