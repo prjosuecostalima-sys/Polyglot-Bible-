@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.8";
+const VERSION = "web 1.9";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -869,8 +869,26 @@ function renderPlaylists(v) {
   v.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); setTab("study"); playPlaylistItem(b.dataset.play, 0); });
   v.querySelectorAll("[data-loop]").forEach(c => c.onchange = () => { S.playlists.find(p => p.id === c.dataset.loop).loop = c.checked; savePlaylists(); });
   v.querySelectorAll("[data-ren]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.ren); const n = prompt("Novo nome:", p.name); if (n) { p.name = n; savePlaylists(); render(); } });
-  v.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.rm); if (confirm(`Apagar a playlist "${p.name}"?`)) { S.playlists = S.playlists.filter(x => x !== p); savePlaylists(); render(); } });
-  v.querySelectorAll("[data-rmsrc]").forEach(b => b.onclick = () => { const src = b.dataset.rmsrc; const n = S.playlists.filter(p => p.source === src).length; if (confirm(`Apagar as ${n} playlists de "${src}"?`)) { S.playlists = S.playlists.filter(p => p.source !== src); savePlaylists(); render(); } });
+  v.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.rm); if (confirm(`Apagar a playlist "${p.name}"?`)) { if (p.builtin) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), p.id]; saveSettings(); } S.playlists = S.playlists.filter(x => x !== p); savePlaylists(); render(); } });
+  v.querySelectorAll("[data-rmsrc]").forEach(b => b.onclick = () => { const src = b.dataset.rmsrc; const n = S.playlists.filter(p => p.source === src).length; if (confirm(`Apagar as ${n} playlists de "${src}"?`)) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), ...S.playlists.filter(p => p.source === src && p.builtin).map(p => p.id)]; saveSettings(); S.playlists = S.playlists.filter(p => p.source !== src); savePlaylists(); render(); } });
+}
+// Playlists que vêm com o site (gramática): entram sozinhas e se atualizam; apagadas pelo usuário não voltam
+async function loadBuiltinPlaylists() {
+  try {
+    const idx = await (await fetch("playlists/index.json", { cache: "no-cache" })).json();
+    const hidden = new Set(S.settings.hiddenBuiltin || []);
+    let changed = 0;
+    for (const f of idx.files) {
+      const d = await (await fetch("playlists/" + f, { cache: "no-cache" })).json();
+      for (const p of d.playlists) {
+        if (hidden.has(p.id)) continue;
+        const i = S.playlists.findIndex(x => x.id === p.id);
+        if (i < 0) { S.playlists.push(p); changed++; }
+        else if (JSON.stringify(S.playlists[i].items) !== JSON.stringify(p.items) || S.playlists[i].name !== p.name) { S.playlists[i] = { ...p, loop: S.playlists[i].loop }; changed++; }
+      }
+    }
+    if (changed) { await savePlaylists(); if (S.tab === "playlists") render(); }
+  } catch (e) { /* sem internet: fica com o que já está salvo */ }
 }
 // Importa um arquivo de playlists ({source, playlists:[…]}). Playlists com o mesmo id são substituídas.
 async function importPlaylists(file) {
@@ -1048,6 +1066,7 @@ async function boot() {
   const [idx, diff, auto] = await Promise.all(["texts/index.json", "texts/difficulty.json", "texts/verse_times_auto.json"].map(u => fetch(u).then(r => r.json()).catch(() => ({}))));
   S.index = idx; S.difficulty = diff; S.autoTimes = auto;
   render();
+  loadBuiltinPlaylists();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
     let reloaded = false;

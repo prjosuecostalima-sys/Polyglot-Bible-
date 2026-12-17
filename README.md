@@ -16,3 +16,6 @@ com repetição, playlists e modo carro. Funciona no iPhone como app (Safari ›
 - `db.js` — armazenamento no aparelho (IndexedDB)
 - `sw.js` — funcionamento sem internet
 - `texts/` — textos de domínio público/licença livre e `index.json` (gerado por `tools/build_index.py`)
+
+## Playlists de gramática
+`playlists/` traz playlists que o app carrega sozinho (verbos por tempo e particípios). Os versículos foram escolhidos a partir da análise morfológica **MorphGNT** (https://github.com/morphgnt/sblgnt, licença CC BY-SA), sobre o texto **SBLGNT**.
