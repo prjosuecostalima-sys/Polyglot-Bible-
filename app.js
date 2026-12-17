@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 1.4";
+const VERSION = "web 1.5";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -188,12 +188,32 @@ function showProgress(title, done, total) {
 function hideProgress() { $("#sheet").hidden = true; $("#sheet").innerHTML = ""; }
 
 // ---------- Tempos dos versículos (áudio por capítulo) ----------
+// Ajuste aprendido com as marcações do usuário, por idioma: mediana de (marca − tempo achado pelo app)
+S.calib = {};
+async function computeCalib(lang) {
+  const diffs = [];
+  for (const [id, mk] of Object.entries(S.marks)) {
+    const t = S.tracks.find(x => x.id === id); if (!t || t.lang !== lang) continue;
+    const saved = await DB.kvGet("times:" + id); const free = saved && (saved.free || (!saved.anchored && saved.times)); if (!free) continue;
+    for (const [v, m] of Object.entries(mk)) if (free[v] != null && +v > 1) diffs.push(m - free[v]);
+  }
+  diffs.sort((a, b) => a - b);
+  const shift = diffs.length >= 3 ? Math.max(-3, Math.min(3, diffs[Math.floor(diffs.length / 2)])) : 0;
+  S.calib[lang] = { shift: Math.round(shift * 100) / 100, n: diffs.length };
+  return S.calib[lang];
+}
 async function timesFor(track) {
   if (S.times[track.id]) return S.times[track.id];
   const saved = await DB.kvGet("times:" + track.id);
-  let t = saved ? saved.times : null;
-  if (t) { S.times[track.id] = { ...t, ...(S.marks[track.id] || {}) }; return S.times[track.id]; }
-  return null;
+  if (!saved) return null;
+  const mk = S.marks[track.id] || {};
+  let t = { ...saved.times };
+  if (!Object.keys(mk).length) {            // capítulo sem marcações: aplica o ajuste aprendido nos outros
+    const c = S.calib[track.lang] || await computeCalib(track.lang);
+    if (c.shift) for (const v in t) t[v] = Math.max(0, Math.round((t[v] + c.shift) * 100) / 100);
+  }
+  S.times[track.id] = { ...t, ...mk };
+  return S.times[track.id];
 }
 async function syncTrack(track, quiet) {
   const r = trackRef(track); const key = r.book + "." + r.chapter;
@@ -204,10 +224,11 @@ async function syncTrack(track, quiet) {
   if (!vv || !vv.length) { if (!quiet) toast("Texto do capítulo não encontrado."); return null; }
   if (r.from) vv = vv.filter(v => v[0] >= r.from && (!r.to || v[0] <= r.to));
   const blob = await DB.get("blobs", track.id);
-  const res = await Align.run(blob, vv);
-  await DB.kvSet("times:" + track.id, { times: res.times, at: Date.now(), ed: ed.id });
-  S.times[track.id] = { ...res.times, ...(S.marks[track.id] || {}) };
-  return S.times[track.id];
+  const mk = S.marks[track.id] || {};
+  const res = await Align.run(blob, vv, mk);
+  await DB.kvSet("times:" + track.id, { times: res.times, free: res.free, anchored: Object.keys(mk).length > 0, at: Date.now(), ed: ed.id });
+  delete S.times[track.id];
+  return timesFor(track);
 }
 async function syncAll(lang) {
   const todo = [];
@@ -428,13 +449,35 @@ if ("mediaSession" in navigator) {
   set("seekforward", null); set("seekbackward", null);
 }
 
-// Marcação manual do início de um versículo (áudio por capítulo)
+// Marcação manual do início de um versículo (áudio por capítulo).
+// O versículo marcado é sempre "o seguinte ao último já marcado antes deste ponto", sem depender dos tempos automáticos.
+function nextMarkVerse() {
+  if (P.kind !== "chapter" || P.items.length !== 1) return null;
+  const mk = S.marks[P.items[0].id] || {}, now = audio.currentTime + 0.05;
+  let last = 0; for (const [v, t] of Object.entries(mk)) if (t <= now && +v > last) last = +v;
+  return last + 1;
+}
 function markNext() {
   if (P.kind !== "chapter" || P.items.length !== 1) return;
-  const t = P.items[0], v = P.verse + 1;
+  const t = P.items[0], v = nextMarkVerse();
   S.marks[t.id] = S.marks[t.id] || {}; S.marks[t.id][v] = Math.round(audio.currentTime * 100) / 100; saveMarks();
+  S.lastMark = { id: t.id, v };
   P.times = { ...(P.times || {}), [v]: S.marks[t.id][v] }; S.times[t.id] = P.times;
-  P.verse = v; onVerseChange(); toast(`Início do v. ${v} marcado em ${fmt(audio.currentTime)}`);
+  delete S.calib[t.lang];
+  P.verse = v; onVerseChange(); updateMarkBtn(); toast(`v. ${v} marcado em ${fmt(audio.currentTime)}`, 1500);
+}
+async function undoMark() {
+  const m = S.lastMark; if (!m || !S.marks[m.id]) { toast("Nada para desfazer."); return; }
+  delete S.marks[m.id][m.v]; saveMarks(); delete S.times[m.id]; S.lastMark = null;
+  if (P.items[0] && P.items[0].id === m.id) P.times = await timesFor(P.items[0]);
+  updateMarkBtn(); toast(`Marca do v. ${m.v} desfeita.`, 1500);
+}
+function updateMarkBtn() { const b = $("#markBtn"); const v = nextMarkVerse(); if (b && v) b.textContent = `⏱ Marcar início do v. ${v}`; }
+async function adjustRest() {
+  const t = P.items && P.items[0]; if (P.kind !== "chapter" || !t) return;
+  const n = Object.keys(S.marks[t.id] || {}).length;
+  toast(n ? `Recalculando o resto do capítulo a partir das suas ${n} marcas…` : "Sincronizando…", 8000);
+  P.times = await syncTrack(t); toast("Pronto."); render();
 }
 
 // ---------- Playlists ----------
@@ -554,6 +597,7 @@ function renderStudy(v) {
       <select id="repSel" class="repsel">${[[1, "1×"], [3, "3×"], [5, "5×"], [10, "10×"], [0, "∞"]].map(([n, l]) => `<option value="${n}"${n === reps ? " selected" : ""}>🔁 ${l}</option>`).join("")}</select>
     </div>
     <div class="status" id="status">${esc(statusLine(p))}</div>
+    ${a && a.kind === "chapter" && a.files.length === 1 && p ? `<div class="row markrow"><button class="primary grow" id="markBtn" onclick="markNext()">⏱ Marcar início do v. ${nextMarkVerse() || 1}</button><button onclick="undoMark()" title="Desfazer a última marca">↩︎</button><button onclick="adjustRest()" title="Recalcular o resto do capítulo com as suas marcas">↻</button></div>` : ""}
   </div>
   <div class="card">
     <div class="passage"><span class="big">${esc(Books.abbr(book))} ${chapter}</span><span class="muted grow">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</span>
@@ -566,7 +610,7 @@ function renderStudy(v) {
     <div class="row" style="margin-top:8px;flex-wrap:wrap">
       <button onclick="openCar()">🚗 Carro</button>
       <button onclick="addToPlaylist({lang:'${lang}',book:'${book}',chapter:${chapter},start:${p && !p.whole ? p.start : null},end:${p && !p.whole ? p.end : null}})">+ Playlist</button>
-      ${a && a.kind === "chapter" && a.files.length === 1 ? `<button onclick="markNext()">⏱ Marcar v. seguinte</button><button onclick="resync()">↻ Sincronizar</button>` : ""}
+
     </div>
   </div>
   <div class="muted small" style="margin:4px 4px 0">${mode === "chapter" ? "Toque num versículo para tocar o capítulo a partir dele." : mode === "verse" ? "Toque no versículo que quer repetir." : "Toque no primeiro e depois no último versículo do trecho."}</div>
@@ -581,6 +625,7 @@ function renderStudy(v) {
   renderControls();
 }
 function updateStatus() {
+  updateMarkBtn();
   const s = $("#status"); if (!s || !S.view) return;
   const p = P.passage && P.passage.book === S.view.book && P.passage.chapter === S.view.chapter && P.passage.lang === S.view.lang ? P.passage : null;
   s.textContent = statusLine(p);
@@ -761,7 +806,7 @@ async function importPlaylists(file) {
       if (!p || !Array.isArray(p.items)) continue;
       p.id = p.id || uid(); if (d.source && !p.source) p.source = d.source;
       const i = S.playlists.findIndex(x => x.id === p.id);
-      if (i >= 0) { S.playlists[i] = p; replaced++; } else { S.playlists.push(p); added++; }
+      if (i >= 0) { S.playlists[i] = p; replaced++; } else if (p.pin) { S.playlists.unshift(p); added++; } else { S.playlists.push(p); added++; }
     }
     await savePlaylists(); render();
     toast(`Playlists: ${added} novas` + (replaced ? `, ${replaced} atualizadas` : "") + ".", 5000);
