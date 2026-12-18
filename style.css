@@ -182,3 +182,6 @@ button.ghost.on { background: var(--accent); color: #fff; border-radius: 8px; }
 .chphoto img { max-height: 28vh; }
 .chphoto .nophoto { padding: 10px 12px; font-size: 13px; }
 .stickybar:empty, .stickybar:not(:has(*)) { display: none; }
+/* 4.6: estrelas */
+.v .star { color: #ffd43b; font-size: .8em; margin: 0 6px 0 -2px; cursor: pointer; padding: 4px; }
+.starbtn { background: none; border: none; color: #ffd43b; font-size: 26px; padding: 0 4px; vertical-align: middle; }

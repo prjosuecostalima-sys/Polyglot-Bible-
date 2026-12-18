@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 4.5";
+const VERSION = "web 4.6";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -901,6 +901,21 @@ function trFor(p, n, trMap) {
   }
   return trMap[n] ? esc(trMap[n]) : "";
 }
+// ⭐ favoritos: uma playlist "Meus melhores versos" (grego e hebraico juntos)
+function favList() {
+  let pl = S.playlists.find(p => p.id === "favoritos");
+  if (!pl) { pl = { id: "favoritos", name: "⭐ Meus melhores versos", group: "★ Meus melhores versos", source: "Favoritos", items: [] }; S.playlists.unshift(pl); }
+  return pl;
+}
+function isFav(lang, book, chapter, v) { const pl = S.playlists.find(p => p.id === "favoritos"); return !!(pl && pl.items.some(i => i.lang === lang && i.book === book && i.chapter === chapter && i.start === v)); }
+function toggleFav(lang, book, chapter, v) {
+  const pl = favList(), i = pl.items.findIndex(x => x.lang === lang && x.book === book && x.chapter === chapter && x.start === v);
+  if (i >= 0) { pl.items.splice(i, 1); toast("Tirado dos melhores versos"); }
+  else { pl.items.push({ lang, book, chapter, start: v, end: v, note: "⭐ " + Books.abbr(book) + " " + chapter + ":" + v }); toast("⭐ Guardado nos melhores versos (" + pl.items.length + ")"); }
+  savePlaylists().catch(() => {});
+  document.querySelectorAll(`[data-star="${v}"]`).forEach(s => s.textContent = i >= 0 ? "☆" : "★");
+  if (P.verse === v) { const n = $("#nowStar"); if (n) n.textContent = i >= 0 ? "☆" : "★"; }
+}
 function nowRefText() {
   const p = P.passage; if (!p) return S.view ? Books.abbr(S.view.book) + " " + S.view.chapter : "";
   return `${Books.abbr(p.book)} ${p.chapter}:${P.verse}`;
@@ -920,7 +935,8 @@ function nowVersesHtml() {
   }).join("");
 }
 function updateNow() {
-  const r = $("#nowRef"); if (r) r.textContent = nowRefText();
+  const r = $("#nowRef"); if (r && r.firstChild) r.firstChild.textContent = nowRefText() + " ";
+  const ns = $("#nowStar"); if (ns && S.view) ns.textContent = isFav(S.view.lang, S.view.book, S.view.chapter, P.verse) ? "★" : "☆";
   document.querySelectorAll("#vstrip button.on").forEach(b => b.classList.remove("on"));
   const sb = document.querySelector(`#vstrip [data-vs="${P.verse}"]`); if (sb) { sb.classList.add("on"); const st = $("#vstrip"); if (st) st.scrollLeft = sb.offsetLeft - st.clientWidth / 2 + sb.clientWidth / 2; }
   const t = $("#nowText"); if (t) t.innerHTML = nowVersesHtml();
@@ -951,7 +967,7 @@ function renderStudy(v) {
     ${a && a.kind === "chapter" && a.files.length === 1 && p ? `<div class="row markrow"><button class="primary grow" id="markBtn" onclick="markNext()">⏱ Marcar início do v. ${nextMarkVerse() || 1}</button><button onclick="undoMark()" title="Desfazer a última marca">↩︎</button><button onclick="adjustRest()" title="Recalcular o resto do capítulo com as suas marcas">↻</button></div>` : ""}
   </div>
   <div class="card now">
-    <div class="row"><div class="grow"><div class="nowref" id="nowRef">${esc(nowRefText())}</div>${p && !p.whole && p.end !== p.start ? `<div class="muted small">trecho ${p.start}–${p.end}</div>` : ""}</div>
+    <div class="row"><div class="grow"><div class="nowref" id="nowRef">${esc(nowRefText())} <button class="starbtn" id="nowStar" onclick="toggleFav('${lang}','${book}',${chapter},P.verse||1)">${isFav(lang, book, chapter, P.verse || 1) ? "★" : "☆"}</button></div>${p && !p.whole && p.end !== p.start ? `<div class="muted small">trecho ${p.start}–${p.end}</div>` : ""}</div>
       <div style="text-align:right"><div class="muted">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</div><button class="ghost" onclick="setTab('chapters')">Trocar</button></div></div>
     ${ctx ? `<div class="why${ctx.it.flag === "disputed" ? " disputed" : ""}">
         <div class="whysub">${esc(ctx.sub)} · ${S.settings.shuffle && S.shuf && S.shuf.id === ctx.pl.id ? "🔀 " + (S.shuf.order.indexOf(P.playlist.index) + 1) : P.playlist.index + 1} de ${ctx.pl.items.length}</div>
@@ -982,13 +998,14 @@ function renderStudy(v) {
   </div>
   <div class="label" style="margin:14px 4px 2px">${esc(Books.name(book))} ${chapter}</div>
   <div class="verses ${cls}" style="--text-size:${S.settings.textSize}px">
-    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${(cp => cp ? cp[0] + (cp[1] ? `<span class="tr">${cp[1]}</span>` : "") : (p && ctx && sel && n >= sel[0] && n <= sel[1] ? highlightForm(t, ctx.form) : esc(t)) + (trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""))(colorPair(ed, book, chapter, n, t, trMap[n], p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null, p && ctx && ctx.it && n === ctx.it.start ? ctx.it.en : null))}</div>`).join("")
+    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span><span class="star" data-star="${n}">${isFav(lang, book, chapter, n) ? "★" : "☆"}</span>${(cp => cp ? cp[0] + (cp[1] ? `<span class="tr">${cp[1]}</span>` : "") : (p && ctx && sel && n >= sel[0] && n <= sel[1] ? highlightForm(t, ctx.form) : esc(t)) + (trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""))(colorPair(ed, book, chapter, n, t, trMap[n], p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null, p && ctx && ctx.it && n === ctx.it.start ? ctx.it.en : null))}</div>`).join("")
       : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (book && !Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
   </div>`;
   bindLangChips(v, switchLang);
   v.querySelectorAll("[data-m]").forEach(b => b.onclick = () => setMode(b.dataset.m));
   $("#repSel").onchange = e => { S.settings.repeats = +e.target.value; P.repeatCount = 0; saveSettings(); updateStatus(); renderCar(); };
   v.querySelectorAll(".v").forEach(el => el.onclick = () => tapVerse(+el.dataset.v));
+  v.querySelectorAll(".star").forEach(s => s.onclick = e => { e.stopPropagation(); toggleFav(lang, book, chapter, +s.dataset.star); });
   showChapterPhoto();
   renderControls();
   // mini player na aba Estudo só aparece quando os controles saem da tela
