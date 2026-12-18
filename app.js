@@ -1,11 +1,13 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.4";
+const VERSION = "web 3.5";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
 const LANG = Object.fromEntries(LANGS.map(l => [l.id, l]));
+// Só grego e hebraico (áudio por versículo). As outras línguas têm só áudio por capítulo e a divisão em versos não é confiável.
+const activeLangs = () => S.settings.allLangs ? LANGS : LANGS.filter(l => l.id === "Greek" || l.id === "Hebrew");
 const BUILTIN = [
   { id: "grc_sblgnt", lang: "Greek", name: "SBL Greek New Testament", t: "nt" },
   { id: "heb_wlc", lang: "Hebrew", name: "Westminster Leningrad (com vogais)", t: "ot" },
@@ -678,7 +680,8 @@ function render() {
 // Botões de idioma: sempre visíveis. Trocar de idioma mantém o mesmo trecho.
 const LANG_SHORT = { Greek: "Grego", Hebrew: "Hebr.", Latin: "Latim", German: "Alem.", French: "Franc.", Spanish: "Esp.", English: "Ingl." };
 function langChips(cur) {
-  return `<div class="chips langs">${LANGS.map(l => {
+  const L = activeLangs();
+  return `<div class="chips langs" style="grid-template-columns:repeat(${L.length},1fr)">${L.map(l => {
     const n = S.tracks.filter(t => t.lang === l.id).length;
     return `<button class="chip${l.id === cur ? " on" : ""}${n ? "" : " noaudio"}" data-lang="${l.id}">${LANG_SHORT[l.id]}</button>`;
   }).join("")}</div>`;
@@ -1003,17 +1006,12 @@ function renderPlaylists(v) {
   const groups = new Map();
   for (const p of S.playlists) { const g = p.group || "Minhas playlists"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
   const sources = [...new Set(S.playlists.filter(p => p.source).map(p => p.source))];
-  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="plBeliefs">Crenças Fundamentais</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
+  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
   ${sources.map(src => `<div class="row small muted" style="margin:2px 4px">${esc(src)}: ${S.playlists.filter(p => p.source === src).length} playlists <span class="grow"></span><button class="ghost" data-rmsrc="${esc(src)}" style="color:var(--red)">Apagar todas</button></div>`).join("")}
   ${[...groups].map(([g, ps]) => `<details class="group"${S.openGroup === g || groups.size === 1 ? " open" : ""} data-group="${esc(g)}"><summary><b>${esc(g)}</b> <span class="muted small">(${ps.length})</span></summary>${ps.map(playlistCard).join("")}</details>`).join("")}`;
   $("#plAdd").onclick = () => { const n = prompt("Nome da playlist:"); if (n) { S.playlists.push({ id: uid(), name: n, items: [] }); savePlaylists(); render(); } };
   $("#plImport").onclick = () => $("#pickPlaylists").click();
   $("#plRecover").onclick = () => recoverPlaylists();
-  $("#plBeliefs").onclick = () => {
-    const lang = S.settings.lang, items = [];
-    for (const [name, ref] of BELIEFS) { const r = Ref.parse(ref); if (r) items.push({ lang, book: r.book, chapter: r.chapter, start: r.verse, end: r.end || r.verse, note: name }); }
-    S.playlists.push({ id: uid(), name: "Crenças Fundamentais (" + LANG[lang].pt + ")", items }); savePlaylists(); render();
-  };
   v.querySelectorAll("details.group").forEach(d => d.addEventListener("toggle", () => { if (d.open) S.openGroup = d.dataset.group; }));
   const bindItems = root => {
     const sp = s => { const [id, i] = s.split(":"); return [S.playlists.find(p => p.id === id), +i]; };
@@ -1109,15 +1107,16 @@ async function renderSettings(v) {
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sTr"${st.showTr ? " checked" : ""}> <span>Mostrar tradução em inglês (NIV, se importada)</span></label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sAdv"${st.autoAdvance ? " checked" : ""}> <span>Avançar sozinho (próximo capítulo / versículo)</span></label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sCarText"${st.carText ? " checked" : ""}> <span>Mostrar o texto no modo carro</span></label>
+    <label class="row" style="margin-top:8px"><input type="checkbox" id="sAllLangs"${st.allLangs ? " checked" : ""}> <span>Mostrar as outras línguas (latim, alemão, francês, espanhol, inglês: áudio só por capítulo, versos podem sair fora do tempo)</span></label>
   </div>
   <div class="card"><h2>Textos</h2>
-    ${LANGS.map(l => edSel(l.id, "ot") + edSel(l.id, "nt")).join("")}
+    ${activeLangs().map(l => edSel(l.id, "ot") + edSel(l.id, "nt")).join("")}
     <p class="muted small">NIV e LXX não ficam no site (direitos autorais). Importe os arquivos <b>eng_niv.json</b> e <b>grc_lxx.json</b> uma vez; eles ficam só neste iPhone.</p>
     <button id="sImpText">📄 Importar texto (JSON ou TXT)</button>
     <ul class="list">${S.userEditions.map(e => `<li><div class="t">${esc(e.name)}<div class="sub">${esc(LANG[e.lang]?.pt)} · importado</div></div><button class="ghost" data-rmed="${e.id}" style="color:var(--red)">Apagar</button></li>`).join("")}</ul>
   </div>
   <div class="card"><h2>Áudios no iPhone</h2>
-    <ul class="list">${LANGS.map(l => {
+    <ul class="list">${activeLangs().map(l => {
       const cols = collectionsFor(l.id);
       return `<li><div class="t">${l.pt}<div class="sub">${counts[l.id]} arquivos</div>${cols.length > 1 ? `<select data-col="${l.id}" style="margin-top:6px">${cols.map(c => `<option${st.collections[l.id] === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}</div>
       ${counts[l.id] ? `<button data-sync="${l.id}">Sincronizar</button><button class="ghost" data-rmaudio="${l.id}" style="color:var(--red)">Apagar</button>` : ""}</li>`;
@@ -1150,6 +1149,7 @@ async function renderSettings(v) {
   $("#sTr").onchange = e => { st.showTr = e.target.checked; saveSettings(); };
   $("#sAdv").onchange = e => { st.autoAdvance = e.target.checked; saveSettings(); };
   $("#sCarText").onchange = e => { st.carText = e.target.checked; saveSettings(); };
+  $("#sAllLangs").onchange = e => { st.allLangs = e.target.checked; if (!st.allLangs && !["Greek", "Hebrew"].includes(st.lang)) st.lang = "Greek"; saveSettings(); render(); };
   v.querySelectorAll("[data-ed]").forEach(s => s.onchange = () => { st.editions[s.dataset.ed] = s.value; saveSettings(); });
   v.querySelectorAll("[data-col]").forEach(s => s.onchange = () => { st.collections[s.dataset.col] = s.value; saveSettings(); buildLib(); });
   v.querySelectorAll("[data-sync]").forEach(b => b.onclick = () => syncAll(b.dataset.sync));
@@ -1258,6 +1258,7 @@ async function boot() {
   try {
     const [settings, playlists, marks, tracks] = await Promise.all([DB.kvGet("settings"), DB.kvGet("playlists"), DB.kvGet("marks"), DB.all("tracks")]);
     if (settings) S.settings = { ...S.settings, ...settings };
+    if (!S.settings.allLangs && !["Greek", "Hebrew"].includes(S.settings.lang)) S.settings.lang = "Greek";
     S.playlists = playlists || []; S.marks = marks || []; if (Array.isArray(S.marks)) S.marks = {};
     S.tracks = tracks || [];
     try { S.photos = new Set((await DB.kvGet("photos")) || []); } catch (e) {}
