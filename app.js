@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 4.4";
+const VERSION = "web 4.5";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -713,7 +713,7 @@ function restartVerse() {
 function onVerseChange() {
   document.querySelectorAll(".v.on").forEach(e => e.classList.remove("on"));
   const el = document.getElementById("v" + P.verse);
-  if (el) el.classList.add("on");
+  if (el) { el.classList.add("on"); const r = el.getBoundingClientRect(); if (S.tab === "study" && r.top < innerHeight && r.bottom > 0 && (r.top < 80 || r.bottom > innerHeight - 90)) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
   updateNow(); renderMini(); renderCar(); updateMedia();
 }
 function updateMedia() {
@@ -903,7 +903,6 @@ function trFor(p, n, trMap) {
 }
 function nowRefText() {
   const p = P.passage; if (!p) return S.view ? Books.abbr(S.view.book) + " " + S.view.chapter : "";
-  if (!p.whole && p.end !== p.start) return `${Books.abbr(p.book)} ${p.chapter}:${p.start}–${p.end}`;
   return `${Books.abbr(p.book)} ${p.chapter}:${P.verse}`;
 }
 function nowVersesHtml() {
@@ -911,7 +910,7 @@ function nowVersesHtml() {
   const ed = editionFor(p.lang, p.book), vv = versesOf(ed, p.book + "." + p.chapter); if (!vv) return "";
   const tr = p.lang !== "English" && S.settings.showTr ? translationEdition(p.book) : null, tvv = tr ? versesOf(tr, p.book + "." + p.chapter) : null;
   const trMap = tvv ? Object.fromEntries(tvv) : {};
-  const nums = !p.whole && p.end !== p.start ? vv.filter(([n]) => n >= p.start && n <= p.end) : vv.filter(([n]) => n === P.verse);
+  const nums = vv.filter(([n]) => n === P.verse); // sempre o versículo que está tocando agora
   const ctx = nowContext();
   return nums.map(([n, t]) => {
     const it = ctx && ctx.it && n === ctx.it.start ? ctx.it : null;
@@ -952,7 +951,7 @@ function renderStudy(v) {
     ${a && a.kind === "chapter" && a.files.length === 1 && p ? `<div class="row markrow"><button class="primary grow" id="markBtn" onclick="markNext()">⏱ Marcar início do v. ${nextMarkVerse() || 1}</button><button onclick="undoMark()" title="Desfazer a última marca">↩︎</button><button onclick="adjustRest()" title="Recalcular o resto do capítulo com as suas marcas">↻</button></div>` : ""}
   </div>
   <div class="card now">
-    <div class="row"><div class="nowref grow" id="nowRef">${esc(nowRefText())}</div>
+    <div class="row"><div class="grow"><div class="nowref" id="nowRef">${esc(nowRefText())}</div>${p && !p.whole && p.end !== p.start ? `<div class="muted small">trecho ${p.start}–${p.end}</div>` : ""}</div>
       <div style="text-align:right"><div class="muted">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</div><button class="ghost" onclick="setTab('chapters')">Trocar</button></div></div>
     ${ctx ? `<div class="why${ctx.it.flag === "disputed" ? " disputed" : ""}">
         <div class="whysub">${esc(ctx.sub)} · ${S.settings.shuffle && S.shuf && S.shuf.id === ctx.pl.id ? "🔀 " + (S.shuf.order.indexOf(P.playlist.index) + 1) : P.playlist.index + 1} de ${ctx.pl.items.length}</div>
