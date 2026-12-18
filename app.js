@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.1";
+const VERSION = "web 6.2";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -507,6 +507,45 @@ function alignFor(book) {
     .then(d => { S.align[book] = d; if (d && S.tab === "study") render(); });
   return null;
 }
+// ---------- Só as palavras mais raras coloridas ----------
+// Frequência de cada forma no livro inteiro da edição; em cada verso pintamos as 3 palavras mais raras
+// (e a tradução delas). Modo "todas" pinta tudo, como antes.
+S.freq = {};
+const normW = w => w.normalize("NFD").replace(/[\u0591-\u05C7]/g, "").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").replace(/ς/g, "σ");
+function freqOf(edId) {
+  if (S.freq[edId]) return S.freq[edId];
+  const T = S.texts[edId]; if (!T) return null;
+  const f = new Map();
+  for (const ch of Object.values(T)) for (const t of Object.values(ch)) for (const w of String(t).split(/[\s־]+/)) { const n = normW(w); if (n) f.set(n, (f.get(n) || 0) + 1); }
+  return S.freq[edId] = f;
+}
+const RARE_N = 3, RARE_COLORS_DARK = ["#ff6b6b", "#4dabf7", "#69db7c"], RARE_COLORS_LIGHT = ["#d62828", "#1864ab", "#2b8a3e"];
+// devolve Map grupo → cor, só para os grupos das palavras mais raras do verso
+// Grego do NT e hebraico: lista pronta das 3 palavras mais raras por LEMA (sem nomes próprios)
+S.rareIdx = {};
+function rareList(edId) {
+  if (S.rareIdx[edId] !== undefined) return S.rareIdx[edId] instanceof Promise ? null : S.rareIdx[edId];
+  if (!["heb_wlc", "grc_sblgnt"].includes(edId)) return S.rareIdx[edId] = false;
+  S.rareIdx[edId] = fetch(`texts/rare/${edId}.json`).then(r => r.ok ? r.json() : false).catch(() => false).then(d => { S.rareIdx[edId] = d; if (d && S.tab === "study") render(); });
+  return null;
+}
+function rareGroups(edId, toks, sg, key, n) {
+  const rl = rareList(edId), lst = rl && key && rl[key] && rl[key][n];
+  let pick;
+  if (lst) pick = [...new Set(lst.map(i => sg[i]).filter(Boolean))].slice(0, RARE_N);
+  else {
+    const f = freqOf(edId); if (!f) return null;
+    const best = new Map(), de = edId.startsWith("deu");
+    toks.forEach((t, i) => { const g = sg[i]; const w = normW(t); if (!g || w.length < 3) return;
+      if (!de && i > 0 && /^\p{Lu}/u.test(t.replace(/^[^\p{L}]+/u, ""))) return;   // nomes próprios (no alemão todo substantivo é maiúsculo)
+      const c = f.get(w) || 1; if (!best.has(g) || c < best.get(g).c) best.set(g, { c, len: w.length }); });
+    pick = [...best.entries()].sort((x, y) => x[1].c - y[1].c || y[1].len - x[1].len).slice(0, RARE_N).map(([g]) => g);
+  }
+  const cols = RAINBOW === RAINBOW_LIGHT ? RARE_COLORS_LIGHT : RARE_COLORS_DARK;
+  return new Map(pick.sort((x, y) => x - y).map((g, k) => [g, cols[k]]));
+}
+const colorMode = () => S.settings.colors === false ? "none" : S.settings.colorMode || "rare";
+
 // Uma cor diferente para cada palavra do verso (até 44 no verso mais longo), sem repetir.
 // Até 7 palavras: o arco-íris de sempre. Acima disso: tons espalhados pelo círculo de cores
 // (palavras vizinhas ficam com tons bem distantes), alternando claro/escuro quando são muitas.
@@ -534,8 +573,11 @@ function colorPair(ed, book, ch, n, src, tr, form, enWords) {
   const al = alignFor(book), row = al && al[ch] && al[ch][n]; if (!row) return null;
   const [sg, eg, eref] = row, heb = ed.id === "heb_wlc";
   if (eref) { const te = translationEdition(book), vv = te && versesOf(te, book + "." + eref[0]); const f = vv && vv.find(x => x[0] === eref[1]); if (f) tr = f[1]; }
-  const pal = versePalette(Math.max(0, ...sg, ...eg));
-  const col = g => g ? ` style="color:${pal[g - 1]}"` : "";
+  let col;
+  if (colorMode() === "rare") {
+    const toks = src.split(heb ? /[\s־]+/ : /\s+/).filter(Boolean), rg = rareGroups(ed.id, heb ? (src.match(/[^\s־]+־?/g) || []) : toks, sg, book + "." + ch, n) || new Map();
+    col = g => rg.has(g) ? ` style="color:${rg.get(g)};font-weight:600"` : "";
+  } else { const pal = versePalette(Math.max(0, ...sg, ...eg)); col = g => g ? ` style="color:${pal[g - 1]}"` : ""; }
   const fN = form ? form.replace(/[\u0591-\u05AF\u05BD\u05C0\u05C3]/g, "") : null;
   let i = 0, studyG = 0;
   const sHtml = src.replace(heb ? /[^\s־]+־?|\s+/g : /\S+|\s+/g, tok => {
@@ -1139,9 +1181,10 @@ function readingTranslation(lang, ed) {
   if (id === "por_nvi") return S.userEditions.find(e => e.id === "por_nvi") || null;
   return { id };
 }
-function colorRow(src, tr, sg, eg) {
-  const pal = versePalette(Math.max(0, ...sg, ...eg));
-  const col = g => g ? ` style="color:${pal[g - 1]}"` : "";
+function colorRow(src, tr, sg, eg, edId, key, n) {
+  let col;
+  if (colorMode() === "rare") { const rg = rareGroups(edId, src.split(/\s+/).filter(Boolean), sg, key, n) || new Map(); col = g => rg.has(g) ? ` style="color:${rg.get(g)};font-weight:600"` : ""; }
+  else { const pal = versePalette(Math.max(0, ...sg, ...eg)); col = g => g ? ` style="color:${pal[g - 1]}"` : ""; }
   let i = 0, j = 0;
   const s = src.replace(/\S+|\s+/g, tok => /^\s+$/.test(tok) ? tok : `<span class="w"${col(sg[i++] || 0)}>${esc(tok)}</span>`);
   const t = tr ? esc(tr).replace(/[\p{L}\p{N}’'][\p{L}\p{N}’'-]*/gu, w => `<span class="w"${col(eg[j++] || 0)}>${w}</span>`) : "";
@@ -1160,7 +1203,7 @@ function renderReading(v, lang, book, chapter) {
   const trOf = (n, row) => { if (!T) return ""; if (row && row[2]) { const c = T[book + "." + row[2][0]]; return c ? c[row[2][1]] || "" : ""; } return (T[key] || {})[n] || ""; };
   const verse = ([n, t]) => {
     const row = rows && rows[n], trt = S.settings.showTr ? trOf(n, row) : "";
-    const [sh, th] = row ? colorRow(t, trt, row[0], row[1]) : [esc(t), esc(trt)];
+    const [sh, th] = row ? colorRow(t, trt, row[0], row[1], ed.id, key, n) : [esc(t), esc(trt)];
     return `<div class="rv"><span class="n">${n}</span>${sh}${th ? `<span class="tr">${th}</span>` : ""}</div>`;
   };
   const trNote = lang === "English" && !tr ? `<div class="warn">Para ver a NVI em português embaixo, importe o arquivo <b>por_nvi.json</b> em Ajustes → Textos.</div>` : "";
@@ -1457,7 +1500,7 @@ async function renderSettings(v) {
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sTr"${st.showTr ? " checked" : ""}> <span>Mostrar tradução em inglês (NIV, se importada)</span></label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sAdv"${st.autoAdvance ? " checked" : ""}> <span>Avançar sozinho (próximo capítulo / versículo)</span></label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sCarText"${st.carText ? " checked" : ""}> <span>Mostrar o texto no modo carro</span></label>
-    <label class="row" style="margin-top:8px"><input type="checkbox" id="sColors"${st.colors !== false ? " checked" : ""}> <span>Cores: cada palavra do hebraico/grego e a sua tradução em inglês na mesma cor</span></label>
+    <div class="row" style="margin-top:8px"><span>Cores palavra ↔ tradução</span><span class="grow"></span><select id="sColorMode">${[["rare", "só as 3 mais raras do verso"], ["all", "todas as palavras"], ["none", "nenhuma"]].map(([v, l]) => `<option value="${v}"${colorMode() === v ? " selected" : ""}>${l}</option>`).join("")}</select></div>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sAllLangs"${st.allLangs ? " checked" : ""}> <span>Mostrar as outras línguas (latim, alemão, francês, espanhol, inglês: áudio só por capítulo, versos podem sair fora do tempo)</span></label>
   </div>
   <div class="card"><h2>Textos</h2>
@@ -1504,7 +1547,7 @@ async function renderSettings(v) {
   $("#sTr").onchange = e => { st.showTr = e.target.checked; saveSettings(); };
   $("#sAdv").onchange = e => { st.autoAdvance = e.target.checked; saveSettings(); };
   $("#sCarText").onchange = e => { st.carText = e.target.checked; saveSettings(); };
-  $("#sColors").onchange = e => { st.colors = e.target.checked; saveSettings(); };
+  $("#sColorMode").onchange = e => { const m = e.target.value; st.colors = m !== "none"; st.colorMode = m === "none" ? st.colorMode : m; saveSettings(); };
   $("#sAllLangs").onchange = e => { st.allLangs = e.target.checked; if (!st.allLangs && !["Greek", "Hebrew"].includes(st.lang)) st.lang = "Greek"; saveSettings(); render(); };
   v.querySelectorAll("[data-ed]").forEach(s => s.onchange = () => { st.editions[s.dataset.ed] = s.value; saveSettings(); });
   v.querySelectorAll("[data-col]").forEach(s => s.onchange = () => { st.collections[s.dataset.col] = s.value; saveSettings(); buildLib(); });

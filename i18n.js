@@ -182,6 +182,7 @@
     "Septuaginta (Rahlfs)": "Septuagint (Rahlfs)", "Foto de": "Photo of", "Apagar as": "Delete the",
     "Português": "Português",
     "e": "and",
+    "Cores palavra ↔ tradução": "Word ↔ translation colors", "só as 3 mais raras do verso": "only the 3 rarest in the verse", "todas as palavras": "all words", "nenhuma": "none",
     "Cancelar": "Cancel", "Salvar": "Save", "Pincel:": "Brush:", "fino": "thin", "médio": "medium", "grosso": "thick", "Restaurar original": "Restore original",
     "Sair sem salvar a pintura?": "Leave without saving the painting?", "Foto salva com a pintura.": "Photo saved with the painting.",
     "Voltar à foto original, sem nenhuma pintura?": "Go back to the original photo, without any painting?", "Foto original restaurada.": "Original photo restored.", "pintadas no app foram mantidas": "painted in the app were kept",
