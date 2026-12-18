@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 5.0";
+const VERSION = "web 5.1";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -441,12 +441,35 @@ function alignFor(book) {
     .then(d => { S.align[book] = d; if (d && S.tab === "study") render(); });
   return null;
 }
+// Uma cor diferente para cada palavra do verso (até 44 no verso mais longo), sem repetir.
+// Até 7 palavras: o arco-íris de sempre. Acima disso: tons espalhados pelo círculo de cores
+// (palavras vizinhas ficam com tons bem distantes), alternando claro/escuro quando são muitas.
+const PAL_CACHE = {};
+function versePalette(n) {
+  const light = RAINBOW === RAINBOW_LIGHT, k = (light ? "L" : "D") + n;
+  if (PAL_CACHE[k]) return PAL_CACHE[k];
+  let out;
+  if (n <= RAINBOW.length) out = RAINBOW.slice(0, Math.max(n, 1));
+  else {
+    const levels = n > 26 ? 3 : n > 14 ? 2 : 1;
+    const Ls = light ? [34, 46, 26] : [70, 58, 82], Sat = light ? 85 : 90;
+    out = [];
+    for (let i = 0; i < n; i++) {
+      const hue = Math.round((i * 137.508) % 360), L = Ls[i % levels];
+      // amarelos/verdes-claros ficam ilegíveis no fundo branco: escurece um pouco
+      const adj = light ? (hue > 35 && hue < 200 ? L - 12 : L) : (hue > 205 && hue < 285 ? Math.min(L + 12, 76) : L);
+      out.push(`hsl(${hue} ${Sat}% ${adj}%)`);
+    }
+  }
+  return PAL_CACHE[k] = out;
+}
 function colorPair(ed, book, ch, n, src, tr, form, enWords) {
   if (S.settings.colors === false || !ed || !["heb_wlc", "grc_sblgnt"].includes(ed.id)) return null;
   const al = alignFor(book), row = al && al[ch] && al[ch][n]; if (!row) return null;
   const [sg, eg, eref] = row, heb = ed.id === "heb_wlc";
   if (eref) { const te = translationEdition(book), vv = te && versesOf(te, book + "." + eref[0]); const f = vv && vv.find(x => x[0] === eref[1]); if (f) tr = f[1]; }
-  const col = g => g ? ` style="color:${RAINBOW[(g - 1) % RAINBOW.length]}"` : "";
+  const pal = versePalette(Math.max(0, ...sg, ...eg));
+  const col = g => g ? ` style="color:${pal[g - 1]}"` : "";
   const fN = form ? form.replace(/[\u0591-\u05AF\u05BD\u05C0\u05C3]/g, "") : null;
   let i = 0, studyG = 0;
   const sHtml = src.replace(heb ? /[^\s־]+־?|\s+/g : /\S+|\s+/g, tok => {
