@@ -1,13 +1,13 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.7";
+const VERSION = "web 3.8";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
 const LANG = Object.fromEntries(LANGS.map(l => [l.id, l]));
 // Só grego e hebraico (áudio por versículo). As outras línguas têm só áudio por capítulo e a divisão em versos não é confiável.
-const activeLangs = () => S.settings.allLangs ? LANGS : LANGS.filter(l => l.id === "Greek" || l.id === "Hebrew");
+const activeLangs = () => S.settings.allLangs ? LANGS : LANGS.filter(l => l.id === "Greek" || l.id === "Hebrew" || S.tracks.some(t => t.lang === l.id && t.source === "biblebrain"));
 const BUILTIN = [
   { id: "grc_sblgnt", lang: "Greek", name: "SBL Greek New Testament", t: "nt" },
   { id: "heb_wlc", lang: "Hebrew", name: "Westminster Leningrad (com vogais)", t: "ot" },
@@ -346,6 +346,79 @@ async function showChapterPhoto() {
   box.innerHTML = url ? `<img src="${url}" alt="Foto de ${esc(key)}">` : `<div class="nophoto">🖼 Sem foto para ${esc(Books.name(S.view.book))} ${S.view.chapter}<br><span class="small">Importe as fotos em Ajustes → Fotos dos capítulos</span></div>`;
 }
 
+
+// ---------- Bible Brain (Faith Comes By Hearing): áudio por capítulo + tempo exato de cada versículo ----------
+const BB = "https://4.dbt.io/api";
+const BB_LANGS = [["Latin", "lat"], ["German", "deu"], ["French", "fra"], ["Spanish", "spa"], ["English", "eng"], ["Greek", "grc"], ["Hebrew", "heb"]];
+async function bbGet(path, params = {}) {
+  const key = S.settings.bbKey; if (!key) throw new Error("falta a chave do Bible Brain");
+  const q = new URLSearchParams({ v: "4", key, ...params });
+  const r = await fetch(`${BB}/${path}${path.includes("?") ? "&" : "?"}${q}`);
+  if (!r.ok) throw new Error(`Bible Brain respondeu ${r.status}`);
+  return r.json();
+}
+async function bbSearch() {
+  const out = $("#bbOut"); out.innerHTML = "Procurando…";
+  try {
+    // filesets que têm tempo por versículo
+    const ts = await bbGet("timestamps"); const tsIds = new Set(JSON.stringify(ts).match(/[A-Z0-9_-]{6,}/g) || []);
+    let html = "";
+    for (const [lang, code] of BB_LANGS) {
+      let page = 1, rows = [];
+      while (page < 6) {
+        const d = await bbGet("bibles", { language_code: code, media: "audio", limit: "100", page: String(page) });
+        rows.push(...(d.data || [])); if (!d.meta || !d.meta.pagination || page >= (d.meta.pagination.total_pages || 1)) break; page++;
+      }
+      const items = [];
+      for (const b of rows) for (const fs of Object.values(b.filesets || {}).flat()) {
+        if (!/^audio/.test(fs.type || "")) continue;
+        const timed = tsIds.has(fs.id);
+        items.push({ lang, bible: b.name || b.vname || b.abbr, abbr: b.abbr, id: fs.id, type: fs.type, size: fs.size, timed });
+      }
+      items.sort((x, y) => y.timed - x.timed);
+      html += `<h3 style="margin:12px 0 4px">${esc(LANG[lang].pt)}</h3>` + (items.length ? items.map(i => `<div class="row small" style="gap:6px;margin:3px 0"><span class="grow">${i.timed ? "⏱ " : "· "}${esc(i.bible)} <span class="muted">${esc(i.id)} · ${esc(i.size || "")}${i.type.includes("drama") ? " · dramatizado" : ""}</span></span>${i.timed ? `<button data-bb='${esc(JSON.stringify(i))}'>Baixar</button>` : `<span class="muted">sem tempos</span>`}</div>`).join("") : `<div class="muted small">nada em áudio</div>`);
+    }
+    out.innerHTML = html + `<p class="muted small">⏱ = tem o tempo exato de início de cada versículo.</p>`;
+    out.querySelectorAll("[data-bb]").forEach(b => b.onclick = () => bbDownloadAsk(JSON.parse(b.dataset.bb)));
+  } catch (e) { out.innerHTML = `<span style="color:var(--orange)">❌ ${esc(e.message)}</span>`; }
+}
+async function bbDownloadAsk(fs) {
+  const books = await bbGet(`bibles/filesets/${fs.id}/books`, { fileset_type: fs.type }).catch(() => null);
+  let list = (books && books.data || []).map(b => ({ book: b.book_id, chapters: b.chapters || [] }));
+  if (!list.length) { toast("Não consegui a lista de livros deste áudio.", 6000); return; }
+  const ans = prompt(`${fs.bible} (${fs.id}): ${list.length} livros.\nQuais baixar? Escreva "todos" ou abreviações separadas por vírgula (ex.: GEN, EXO, MAT).`, "MAT");
+  if (!ans) return;
+  if (ans.trim().toLowerCase() !== "todos") { const want = new Set(ans.toUpperCase().split(/[,\s]+/).filter(Boolean)); list = list.filter(b => want.has(b.book)); }
+  bbDownload(fs, list);
+}
+async function bbDownload(fs, list) {
+  const total = list.reduce((s, b) => s + b.chapters.length, 0); let done = 0, ok = 0; const errs = [];
+  let wake = null; try { wake = await navigator.wakeLock?.request("screen"); } catch (e) {}
+  const known = new Set(S.tracks.map(t => t.path));
+  for (const b of list) for (const ch of b.chapters) {
+    showProgress(`Bible Brain: ${Books.name(b.book)} ${ch}`, done++, total);
+    const path = `Bible Brain ${fs.id}/${b.book} ${ch}.mp3`;
+    if (known.has(path)) continue;
+    try {
+      const f = await bbGet(`bibles/filesets/${fs.id}/${b.book}/${ch}`, { type: fs.type });
+      const url = f.data && f.data[0] && f.data[0].path; if (!url) throw new Error("sem arquivo");
+      const r = await fetch(url); if (!r.ok) throw new Error("download " + r.status);
+      const blob = new Blob([await r.blob()], { type: "audio/mpeg" });
+      const t = await bbGet(`timestamps/${fs.id}/${b.book}/${ch}`);
+      const times = {}; for (const x of t.data || []) { const v = +(x.verse_start || x.verse || 0); if (v && times[v] == null) times[v] = +x.timestamp; }
+      if (!Object.keys(times).length) throw new Error("sem tempos");
+      const meta = { id: uid(), lang: fs.lang, name: `${b.book} ${ch}.mp3`, path, size: blob.size, ref: { book: b.book, chapter: +ch }, manual: { book: b.book, chapter: +ch }, added: Date.now(), source: "biblebrain" };
+      await DB.putTracks([{ meta, blob }]);
+      await DB.kvSet("times:" + meta.id, { times, free: times, anchored: true, exact: true, at: Date.now(), ed: "biblebrain" });
+      S.tracks.push(meta); ok++;
+    } catch (e) { errs.push(`${b.book} ${ch}: ${e.message}`); if (errs.length >= 3 && ok === 0) break; }
+    if (errs.length >= 3 && ok === 0) break;
+  }
+  try { wake && wake.release(); } catch (e) {}
+  hideProgress(); buildLib(); render();
+  toast(`Bible Brain: ${ok} capítulos baixados com o tempo de cada versículo` + (errs.length ? ` · ${errs.length} falhas (ex.: ${errs[0]})` : ""), 12000);
+}
+
 // ---------- Tempos dos versículos (áudio por capítulo) ----------
 // Ajuste aprendido com as marcações do usuário, por idioma: mediana de (marca − tempo achado pelo app)
 S.calib = {};
@@ -367,7 +440,7 @@ async function timesFor(track) {
   if (!saved) return null;
   const mk = S.marks[track.id] || {};
   let t = { ...saved.times };
-  if (!Object.keys(mk).length) {            // capítulo sem marcações: aplica o ajuste aprendido nos outros
+  if (!Object.keys(mk).length && !saved.exact) {            // capítulo sem marcações: aplica o ajuste aprendido nos outros
     const c = S.calib[track.lang] || await computeCalib(track.lang);
     if (c.shift) for (const v in t) t[v] = Math.max(0, Math.round((t[v] + c.shift) * 100) / 100);
   }
@@ -1136,6 +1209,9 @@ async function renderSettings(v) {
     <div class="muted small" id="sStore"></div>
   </div>
   <div class="card"><h2>Armazenamento</h2><div class="muted small" id="storInfo">Verificando…</div><button id="storTest" style="margin-top:8px">🩺 Testar armazenamento</button><div class="small" id="storTestOut"></div></div>
+  <div class="card"><h2>Bible Brain (áudio com tempo de cada versículo)</h2><p class="muted small">Grátis, da Faith Comes By Hearing. Peça a chave em 4.dbt.io/api_key/request e cole aqui (ela fica só no seu iPhone).</p>
+    <input id="bbKey" type="password" placeholder="Chave (API key)" value="${esc(st.bbKey || "")}" style="width:100%;margin:6px 0">
+    <button id="bbFind">🔎 Ver o que existe nas minhas línguas</button><div id="bbOut" style="margin-top:8px"></div></div>
   <div class="card"><h2>Fotos dos capítulos</h2><p class="muted small">Uma foto por capítulo (memorização). Nomes como "Gênesis 1.jpg", "Gn 01.jpg", "1 Samuel/3.jpg" ou número corrido "0001.jpg"–"1189.jpg". Pode escolher várias fotos ou um .zip. ${S.photos.size} fotos no app.</p>
     <div class="row"><button class="grow" id="sPhotos">🖼 Fotos ou .zip</button><button class="grow" id="sPhotosDir">📁 Pasta inteira</button></div></div>
   <div class="card"><h2>Backup</h2><p class="muted small">Playlists, marcações e ajustes (sem os áudios).</p>
@@ -1175,6 +1251,8 @@ async function renderSettings(v) {
   $("#sExport").onclick = exportBackup;
   $("#sImport").onclick = () => $("#pickBackup").click();
   $("#sPhotos").onclick = () => $("#pickPhotos").click();
+  $("#bbKey").onchange = e => { st.bbKey = e.target.value.trim(); saveSettings(); };
+  $("#bbFind").onclick = () => { st.bbKey = $("#bbKey").value.trim(); saveSettings(); bbSearch(); };
   $("#sPhotosDir").onclick = () => $("#pickPhotosFolder").click();
   try { const e = await navigator.storage.estimate(); const el = $("#sStore"); if (el) el.textContent = `Espaço usado: ${(e.usage / 1e9).toFixed(2)} GB de ${(e.quota / 1e9).toFixed(0)} GB disponíveis para o app.`; } catch (e) {}
 }
