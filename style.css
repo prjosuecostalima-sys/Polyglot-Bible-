@@ -173,3 +173,6 @@ details.subgroup > summary { font-size: 15px; }
 
 /* 3.9: aleatório */
 button.ghost.on { background: var(--accent); color: #fff; border-radius: 8px; }
+/* 4.1: cores palavra ↔ tradução; forma estudada com anel amarelo */
+.w.study { outline: 2.5px solid #ffd43b; outline-offset: 2px; border-radius: 999px; padding: 0 3px; }
+.verses .tr .w, .nowtr .w { opacity: .95; }

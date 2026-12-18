@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 4.0";
+const VERSION = "web 4.1";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -417,6 +417,40 @@ async function bbDownload(fs, list) {
   try { wake && wake.release(); } catch (e) {}
   hideProgress(); buildLib(); render();
   toast(`Bible Brain: ${ok} capítulos baixados com o tempo de cada versículo` + (errs.length ? ` · ${errs.length} falhas (ex.: ${errs[0]})` : ""), 12000);
+}
+
+
+// ---------- Cores: cada palavra do original e a sua tradução inglesa (BSB) na mesma cor ----------
+const RAINBOW = ["#ff6b6b", "#ffa94d", "#ffe066", "#69db7c", "#4dabf7", "#9775fa", "#f783ac"];
+S.align = {};
+function alignFor(book) {
+  if (S.align[book] !== undefined) return S.align[book] instanceof Promise ? null : S.align[book];
+  S.align[book] = fetch(`texts/align/${book}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(d => { S.align[book] = d; if (d && S.tab === "study") render(); });
+  return null;
+}
+function colorPair(ed, book, ch, n, src, tr, form, enWords) {
+  if (S.settings.colors === false || !ed || !["heb_wlc", "grc_sblgnt"].includes(ed.id)) return null;
+  const al = alignFor(book), row = al && al[ch] && al[ch][n]; if (!row) return null;
+  const [sg, eg, eref] = row, heb = ed.id === "heb_wlc";
+  if (eref) { const te = translationEdition(book), vv = te && versesOf(te, book + "." + eref[0]); const f = vv && vv.find(x => x[0] === eref[1]); if (f) tr = f[1]; }
+  const col = g => g ? ` style="color:${RAINBOW[(g - 1) % RAINBOW.length]}"` : "";
+  const fN = form ? form.replace(/[\u0591-\u05AF\u05BD\u05C0\u05C3]/g, "") : null;
+  let i = 0, studyG = 0;
+  const sHtml = src.replace(heb ? /[^\s־]+־?|\s+/g : /\S+|\s+/g, tok => {
+    if (/^\s+$/.test(tok)) return tok;
+    const g = sg[i++] || 0, study = fN && tok.replace(/[^\p{L}\p{M}]/gu, "") === fN.replace(/[^\p{L}\p{M}]/gu, "");
+    if (study && g && !studyG) studyG = g;
+    return `<span class="w${study ? " study" : ""}"${col(g)}>${esc(tok)}</span>`;
+  });
+  let j = 0; const want = enWords ? enWords.map(w => w.toLowerCase()) : null; let wi = 0;
+  const tHtml = tr ? esc(tr).replace(/[\p{L}\p{N}’'][\p{L}\p{N}’'-]*/gu, w => {
+    const g = eg[j++] || 0; let study = false;
+    if (studyG) study = g === studyG;
+    else if (want && wi < want.length && w.toLowerCase() === want[wi]) { study = true; wi++; }
+    return `<span class="w${study ? " study" : ""}"${col(g)}>${w}</span>`;
+  }) : "";
+  return [sHtml, tHtml];
 }
 
 // ---------- Tempos dos versículos (áudio por capítulo) ----------
@@ -872,7 +906,12 @@ function nowVersesHtml() {
   const trMap = tvv ? Object.fromEntries(tvv) : {};
   const nums = !p.whole && p.end !== p.start ? vv.filter(([n]) => n >= p.start && n <= p.end) : vv.filter(([n]) => n === P.verse);
   const ctx = nowContext();
-  return nums.map(([n, t]) => `<div class="nowv"><span class="n">${n}</span>${highlightForm(t, ctx && ctx.form)}${(x => x ? `<div class="nowtr">${x}</div>` : "")(trFor(p, n, trMap))}</div>`).join("");
+  return nums.map(([n, t]) => {
+    const it = ctx && ctx.it && n === ctx.it.start ? ctx.it : null;
+    const cp = colorPair(ed, p.book, p.chapter, n, t, trMap[n], ctx && ctx.form, it && it.en);
+    if (cp) return `<div class="nowv"><span class="n">${n}</span>${cp[0]}${cp[1] ? `<div class="nowtr">${cp[1]}</div>` : ""}</div>`;
+    return `<div class="nowv"><span class="n">${n}</span>${highlightForm(t, ctx && ctx.form)}${(x => x ? `<div class="nowtr">${x}</div>` : "")(trFor(p, n, trMap))}</div>`;
+  }).join("");
 }
 function updateNow() {
   const r = $("#nowRef"); if (r) r.textContent = nowRefText();
@@ -937,7 +976,7 @@ function renderStudy(v) {
   </div>
   <div class="label" style="margin:14px 4px 2px">${esc(Books.name(book))} ${chapter}</div>
   <div class="verses ${cls}" style="--text-size:${S.settings.textSize}px">
-    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${p && ctx && sel && n >= sel[0] && n <= sel[1] ? highlightForm(t, ctx.form) : esc(t)}${trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""}</div>`).join("")
+    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span>${(cp => cp ? cp[0] + (cp[1] ? `<span class="tr">${cp[1]}</span>` : "") : (p && ctx && sel && n >= sel[0] && n <= sel[1] ? highlightForm(t, ctx.form) : esc(t)) + (trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""))(colorPair(ed, book, chapter, n, t, trMap[n], p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null, p && ctx && ctx.it && n === ctx.it.start ? ctx.it.en : null))}</div>`).join("")
       : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (book && !Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
   </div>`;
   bindLangChips(v, switchLang);
@@ -1229,6 +1268,7 @@ async function renderSettings(v) {
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sTr"${st.showTr ? " checked" : ""}> <span>Mostrar tradução em inglês (NIV, se importada)</span></label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sAdv"${st.autoAdvance ? " checked" : ""}> <span>Avançar sozinho (próximo capítulo / versículo)</span></label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sCarText"${st.carText ? " checked" : ""}> <span>Mostrar o texto no modo carro</span></label>
+    <label class="row" style="margin-top:8px"><input type="checkbox" id="sColors"${st.colors !== false ? " checked" : ""}> <span>Cores: cada palavra do hebraico/grego e a sua tradução em inglês na mesma cor</span></label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="sAllLangs"${st.allLangs ? " checked" : ""}> <span>Mostrar as outras línguas (latim, alemão, francês, espanhol, inglês: áudio só por capítulo, versos podem sair fora do tempo)</span></label>
   </div>
   <div class="card"><h2>Textos</h2>
@@ -1274,6 +1314,7 @@ async function renderSettings(v) {
   $("#sTr").onchange = e => { st.showTr = e.target.checked; saveSettings(); };
   $("#sAdv").onchange = e => { st.autoAdvance = e.target.checked; saveSettings(); };
   $("#sCarText").onchange = e => { st.carText = e.target.checked; saveSettings(); };
+  $("#sColors").onchange = e => { st.colors = e.target.checked; saveSettings(); };
   $("#sAllLangs").onchange = e => { st.allLangs = e.target.checked; if (!st.allLangs && !["Greek", "Hebrew"].includes(st.lang)) st.lang = "Greek"; saveSettings(); render(); };
   v.querySelectorAll("[data-ed]").forEach(s => s.onchange = () => { st.editions[s.dataset.ed] = s.value; saveSettings(); });
   v.querySelectorAll("[data-col]").forEach(s => s.onchange = () => { st.collections[s.dataset.col] = s.value; saveSettings(); buildLib(); });
