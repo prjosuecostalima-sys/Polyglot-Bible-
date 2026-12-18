@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.5";
+const VERSION = "web 3.6";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1126,7 +1126,7 @@ async function renderSettings(v) {
   </div>
   <div class="card"><h2>Armazenamento</h2><div class="muted small" id="storInfo">Verificando…</div><button id="storTest" style="margin-top:8px">🩺 Testar armazenamento</button><div class="small" id="storTestOut"></div></div>
   <div class="card"><h2>Fotos dos capítulos</h2><p class="muted small">Uma foto por capítulo (memorização). Nomes como "Gênesis 1.jpg", "Gn 01.jpg", "1 Samuel/3.jpg" ou número corrido "0001.jpg"–"1189.jpg". Pode escolher várias fotos ou um .zip. ${S.photos.size} fotos no app.</p>
-    <button id="sPhotos">🖼 Importar fotos</button></div>
+    <div class="row"><button class="grow" id="sPhotos">🖼 Fotos ou .zip</button><button class="grow" id="sPhotosDir">📁 Pasta inteira</button></div></div>
   <div class="card"><h2>Backup</h2><p class="muted small">Playlists, marcações e ajustes (sem os áudios).</p>
     <div class="row"><button class="grow" id="sExport">Exportar</button><button class="grow" id="sImport">Restaurar</button></div></div>
   <p class="muted small" style="text-align:center">Polyglot Bible Studio · ${VERSION}</p>`;
@@ -1164,6 +1164,7 @@ async function renderSettings(v) {
   $("#sExport").onclick = exportBackup;
   $("#sImport").onclick = () => $("#pickBackup").click();
   $("#sPhotos").onclick = () => $("#pickPhotos").click();
+  $("#sPhotosDir").onclick = () => $("#pickPhotosFolder").click();
   try { const e = await navigator.storage.estimate(); const el = $("#sStore"); if (el) el.textContent = `Espaço usado: ${(e.usage / 1e9).toFixed(2)} GB de ${(e.quota / 1e9).toFixed(0)} GB disponíveis para o app.`; } catch (e) {}
 }
 
@@ -1250,6 +1251,7 @@ async function boot() {
   $("#pickText").onchange = e => { if (e.target.files[0]) importText(e.target.files[0]); e.target.value = ""; };
   $("#pickPlaylists").onchange = e => { const f = e.target.files[0]; if (f) { toast("Lendo " + f.name + "…", 3000); importPlaylists(f); } e.target.value = ""; };
   $("#pickPhotos").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) importPhotos(fs); };
+  $("#pickPhotosFolder").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) { toast(fs.length + " arquivos na pasta…", 3000); importPhotos(fs); } };
   $("#pickBackup").onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; };
   $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet" && !$("#sheet .bar")) hideProgress(); });
   // os textos não dependem do armazenamento: carregam em paralelo, mesmo se o IndexedDB travar
