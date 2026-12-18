@@ -26,6 +26,7 @@ const NT_START = BOOK_ROWS.findIndex(r => r[0] === "MAT");
 const BOOK_INFO = {};
 BOOK_ROWS.forEach((r, i) => { BOOK_INFO[r[0]] = { code: r[0], pt: r[1], en: r[2], nt: i >= NT_START }; });
 
+const PROT66 = "GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV".split(" ");
 const BOOK_ORDER = ["GEN","EXO","LEV","NUM","DEU","JOS","JDG","RUT","1SA","2SA","1KI","2KI","1CH","2CH","1ES","EZR","NEH","TOB","JDT","EST","1MA","2MA","3MA","4MA","JOB","PSA","ODE","PRO","ECC","SNG","WIS","SIR","PSS","ISA","JER","BAR","LAM","LJE","EZK","SUS","DAN","BEL","HOS","JOL","AMO","OBA","JON","MIC","NAM","HAB","ZEP","HAG","ZEC","MAL","MAT","MRK","LUK","JHN","ACT","ROM","1CO","2CO","GAL","EPH","PHP","COL","1TH","2TH","1TI","2TI","TIT","PHM","HEB","JAS","1PE","2PE","1JN","2JN","3JN","JUD","REV"];
 const BOOK_RANK = {}; BOOK_ORDER.forEach((c, i) => { BOOK_RANK[c] = i; });
 
@@ -204,6 +205,12 @@ const Ref = {
   fromPath(path) {
     const parts = path.split("/").map(p => p.trim()).filter(Boolean);
     const title = (parts.pop() || "").replace(/\.(mp3|m4a|wav|aac|aiff|caf|flac|mov)$/i, "").trim();
+    // Faith Comes By Hearing: "A01___01_Genesis____…" / "B04___21_John…" (A = AT 1–39, B = NT 1–27)
+    const fc = title.match(/^([AB])(\d{2})_+(\d{1,3})_/);
+    if (fc) { const i = (fc[1] === "B" ? 39 : 0) + (+fc[2]) - 1, b = PROT66[i]; if (b) return { book: b, chapter: +fc[3], verse: null, end: null }; }
+    // "Bible_de_43_john_A_01" (número do livro 01–66 e capítulo no fim)
+    const bd = title.match(/^Bible_[a-z]{2}_(\d{2})_[^_]+_[A-Z]+_0*(\d{1,3})$/i);
+    if (bd && PROT66[+bd[1] - 1]) return { book: PROT66[+bd[1] - 1], chapter: +bd[2], verse: null, end: null };
     const r = Ref.fromTitle(title);
     // livros de um só capítulo: "Jd 19" = Judas 1:19
     if (r && SINGLE_CHAPTER.includes(r.book) && !r.verse && r.chapter > 1 && !/___\d+_/.test(title)) return { book: r.book, chapter: 1, verse: r.chapter, end: null };

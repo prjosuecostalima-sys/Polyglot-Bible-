@@ -203,3 +203,17 @@ html[data-theme="light"] .w.study { outline-color: #e0a800; }
 html[data-theme="light"] .v .star, html[data-theme="light"] .starbtn { color: #e0a800; }
 html[data-theme="light"] mark { background: rgba(255,200,0,.45); }
 html[data-theme="light"] .chphoto img { background: #e9e6de; }
+
+/* Modo leitura (latim, alemão, francês, espanhol, inglês, LXX) */
+.readtop { position: sticky; top: calc(46px + var(--safe-t)); z-index: 4; background: var(--bg); margin: 0 -14px; padding: 4px 14px 8px; border-bottom: 1px solid var(--line); }
+.readtop .chphoto { margin: 4px 0 6px; min-height: 0; }
+.readtop .chphoto img { max-height: 26vh; }
+.readtop .chphoto .nophoto { padding: 10px; font-size: 13px; }
+.readtop .controls { margin-top: 4px; }
+.readtop .opts { display: none; }
+.readref { font-size: 22px; font-weight: 700; }
+.verses.reading { font-size: var(--text-size); line-height: 1.55; margin-top: 8px; }
+.verses.reading .rv { padding: 6px 2px 8px; border-bottom: 1px solid var(--line); }
+.verses.reading .rv .n { font-size: .55em; color: var(--muted); vertical-align: super; margin-right: 4px; font-weight: 600; }
+.verses.reading .rv .tr { display: block; color: var(--muted); font-size: .66em; line-height: 1.45; margin-top: 3px; }
+.verses.reading .rv .tr .w { opacity: .95; }

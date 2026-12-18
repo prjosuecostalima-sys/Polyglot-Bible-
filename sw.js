@@ -1,6 +1,6 @@
 // Funciona sem internet: o app (HTML/JS/CSS) vem da rede quando possível, senão do cache;
 // os textos bíblicos ficam no cache depois da primeira leitura.
-const SHELL = "pg-shell-v3", TEXTS = "pg-texts-v2"; // v2: texto hebraico corrigido
+const SHELL = "pg-shell-v4", TEXTS = "pg-texts-v2"; // v2: texto hebraico corrigido
 const FILES = ["./", "index.html", "app.js", "books.js", "i18n.js", "db.js", "opfs-worker.js", "align.js", "zip.js", "style.css", "manifest.webmanifest",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "texts/index.json", "texts/difficulty.json", "texts/verse_times_auto.json"];
 

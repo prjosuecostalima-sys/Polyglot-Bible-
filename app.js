@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 5.2";
+const VERSION = "web 6.0";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -14,9 +14,10 @@ const BUILTIN = [
   { id: "heb_nt", lang: "Hebrew", name: "NT hebraico (sem vogais)", t: "nt" },
   { id: "lat_vulgata", lang: "Latin", name: "Vulgata Clementina" },
   { id: "deu_luther1912", lang: "German", name: "Lutherbibel 1912" },
+  { id: "fra_lsg", lang: "French", name: "Louis Segond 1910" },
   { id: "fra_crampon", lang: "French", name: "Bible Crampon 1923" },
-  { id: "spa_rv1909", lang: "Spanish", name: "Reina-Valera 1909" },
   { id: "spa_pdt", lang: "Spanish", name: "Palabra de Dios para Todos" },
+  { id: "spa_rv1909", lang: "Spanish", name: "Reina-Valera 1909" },
   { id: "eng_bsb", lang: "English", name: "Berean Standard Bible" }];
 const BELIEFS = [["1 Escrituras Sagradas","2Tm 3:16-17"],["2 Trindade","Dt 6:4"],["3 Deus Pai","Jo 3:16"],["4 Deus Filho","Jo 1:1-3"],["5 Deus Espírito Santo","Jo 14:16-18"],["6 Criação","Gn 1:1"],["7 Natureza humana","Gn 1:26-28"],["8 O grande conflito","Ap 12:7-9"],["9 Vida, morte e ressurreição de Cristo","Is 53:4-6"],["10 A experiência da salvação","2Co 5:17-21"],["11 Crescimento em Cristo","Cl 2:15"],["12 A igreja","Mt 16:18"],["13 O remanescente e sua missão","Ap 14:6-12"],["14 Unidade no corpo de Cristo","Ef 4:4-6"],["15 Batismo","Rm 6:3-6"],["16 Ceia do Senhor","1Co 11:23-26"],["17 Dons e ministérios espirituais","Rm 12:4-8"],["18 O dom de profecia","Jl 2:28-29"],["19 A lei de Deus","Êx 20:1-17"],["20 O sábado","Gn 2:1-3"],["21 Mordomia","Ml 3:8-12"],["22 Conduta cristã","1Co 6:19-20"],["23 Casamento e família","Gn 2:18-25"],["24 Ministério de Cristo no santuário celestial","Hb 8:1-2"],["25 Segunda vinda de Cristo","Tt 2:13"],["26 Morte e ressurreição","1Ts 4:13-17"],["27 O milênio e o fim do pecado","Ap 20:1-6"],["28 A nova terra","Ap 21:1-5"]];
 
@@ -341,11 +342,20 @@ async function photoUrl(key) {
 // então a foto vem do capítulo português do versículo que está tocando.
 function photoChapter() {
   const v = S.view; if (!v) return 1;
+  if (isReading(v.lang, v.book)) {
+    const ed = editionFor(v.lang, v.book);
+    if (v.lang === "Greek" && v.book === "PSA") return lxxPsalmPT(v.chapter);
+    const al = ed && PAIRS[ed.id] ? align2For(ed.id, v.book) : null, rows = al && al[v.chapter];
+    const r1 = rows && (rows[1] || rows[Object.keys(rows)[0]]);
+    return r1 && r1[2] ? r1[2][0] : v.chapter;
+  }
   if (v.lang !== "Hebrew" || Books.isNT(v.book)) return v.chapter;
   const al = alignFor(v.book), rows = al && al[v.chapter]; if (!rows) return v.chapter;
   const verse = (P.verse && rows[P.verse]) ? P.verse : 1, row = rows[verse];
   return row && row[2] ? row[2][0] : v.chapter;
 }
+// Salmos da LXX → numeração das Bíblias em português
+function lxxPsalmPT(c) { return c <= 8 || c >= 148 ? c : c === 9 ? 9 : c <= 112 ? c + 1 : c === 113 ? 114 : c <= 115 ? 116 : c <= 145 ? c + 1 : 147; }
 async function showChapterPhoto() {
   const box = $("#chPhoto"); if (!box || !S.view) return;
   const key = S.view.book + "." + photoChapter();
@@ -748,6 +758,7 @@ function stepChapter(d) {
   openPassage((P.passage || S.view).lang, n.book, n.chapter, null, null, { autoplay: true });
 }
 function seekTo(sec) { if (P.kind) { audio.currentTime = sec; } }
+function seekBy(d) { if (P.kind) audio.currentTime = Math.max(0, Math.min((audio.duration || 0) - 0.2, audio.currentTime + d)); }
 // volta ao início do versículo que está tocando
 function restartVerse() {
   if (!P.kind) return;
@@ -759,7 +770,7 @@ function restartVerse() {
 function onVerseChange() {
   document.querySelectorAll(".v.on").forEach(e => e.classList.remove("on"));
   const el = document.getElementById("v" + P.verse);
-  if (el) { el.classList.add("on"); const r = el.getBoundingClientRect(); if (S.tab === "study" && r.top < innerHeight && r.bottom > 0 && (r.top < 80 || r.bottom > innerHeight - 90)) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  if (el) { el.classList.add("on"); const r = el.getBoundingClientRect(); if (S.tab === "study" && !isReadingView() && r.top < innerHeight && r.bottom > 0 && (r.top < 80 || r.bottom > innerHeight - 90)) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
   updateNow(); renderMini(); renderCar(); updateMedia();
 }
 function updateMedia() {
@@ -991,6 +1002,7 @@ function updateNow() {
 function renderStudy(v) {
   $("#title").textContent = "Estudo";
   const lang = S.view ? S.view.lang : S.settings.lang;
+  if (S.view && isReading(lang, S.view.book)) return renderReading(v, lang, S.view.book, S.view.chapter);
   if (!S.view) {
     v.innerHTML = `${langChips(lang)}<div class="card"><h2>Bem-vindo</h2><p class="muted">Escolha um capítulo na aba <b>Capítulos</b> ou uma playlist. Para ouvir, importe os áudios do seu iCloud (aba Capítulos → Importar). Os textos já estão aqui.</p>
       <button class="primary" onclick="setTab('chapters')">Escolher capítulo</button></div>`;
@@ -1062,6 +1074,67 @@ function renderStudy(v) {
     const c = $("#ctl"); if (c) S.ctlObs.observe(c);
   }
 }
+// ---------- Modo leitura (latim, alemão, francês, espanhol, inglês e LXX) ----------
+// Áudio por capítulo, sem acompanhar versículo e sem playlists: foto fixa em cima, texto corrido embaixo
+// com a tradução pintada palavra a palavra (alinhamento calculado para a edição que o áudio lê).
+const READ_LANGS = ["Latin", "German", "French", "Spanish", "English"];
+function isReading(lang, book) { return READ_LANGS.includes(lang) || (lang === "Greek" && !!book && !Books.isNT(book)); }
+function isReadingView() { return S.tab === "study" && S.view && isReading(S.view.lang, S.view.book); }
+const PAIRS = { grc_lxx: "eng_brenton", deu_luther1912: "eng_bsb", fra_lsg: "eng_bsb", spa_pdt: "eng_bsb", lat_novavulgata: "eng_bsb", eng_niv: "por_nvi" };
+S.align2 = {};
+function align2For(dir, book) {
+  const k = dir + "/" + book;
+  if (S.align2[k] !== undefined) return S.align2[k] instanceof Promise ? null : S.align2[k];
+  S.align2[k] = fetch(`texts/align/${k}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(d => { S.align2[k] = d; if (d && isReadingView()) render(); });
+  return null;
+}
+function readingTranslation(lang, ed) {
+  const id = ed && PAIRS[ed.id] || (lang === "English" ? "por_nvi" : "eng_bsb");
+  if (id === "por_nvi") return S.userEditions.find(e => e.id === "por_nvi") || null;
+  return { id };
+}
+function colorRow(src, tr, sg, eg) {
+  const pal = versePalette(Math.max(0, ...sg, ...eg));
+  const col = g => g ? ` style="color:${pal[g - 1]}"` : "";
+  let i = 0, j = 0;
+  const s = src.replace(/\S+|\s+/g, tok => /^\s+$/.test(tok) ? tok : `<span class="w"${col(sg[i++] || 0)}>${esc(tok)}</span>`);
+  const t = tr ? esc(tr).replace(/[\p{L}\p{N}’'][\p{L}\p{N}’'-]*/gu, w => `<span class="w"${col(eg[j++] || 0)}>${w}</span>`) : "";
+  return [s, t];
+}
+function renderReading(v, lang, book, chapter) {
+  const key = book + "." + chapter, ed = editionFor(lang, book), vv = versesOf(ed, key);
+  const tr = readingTranslation(lang, ed);
+  if (ed && !S.texts[ed.id]) loadEdition(ed.id).then(() => isReadingView() && render()).catch(() => toast("Não consegui carregar o texto (sem internet?)."));
+  if (tr && !S.texts[tr.id]) loadEdition(tr.id).then(() => isReadingView() && render()).catch(() => {});
+  const T = tr && S.texts[tr.id];
+  const al = ed && PAIRS[ed.id] && S.settings.colors !== false ? align2For(ed.id, book) : null, rows = al && al[chapter];
+  const a = chapterAudio(lang, key);
+  const p = P.passage && P.passage.book === book && P.passage.chapter === chapter && P.passage.lang === lang;
+  const cls = lang === "Greek" ? "greek" : "";
+  const trOf = (n, row) => { if (!T) return ""; if (row && row[2]) { const c = T[book + "." + row[2][0]]; return c ? c[row[2][1]] || "" : ""; } return (T[key] || {})[n] || ""; };
+  const verse = ([n, t]) => {
+    const row = rows && rows[n], trt = S.settings.showTr ? trOf(n, row) : "";
+    const [sh, th] = row ? colorRow(t, trt, row[0], row[1]) : [esc(t), esc(trt)];
+    return `<div class="rv"><span class="n">${n}</span>${sh}${th ? `<span class="tr">${th}</span>` : ""}</div>`;
+  };
+  const trNote = lang === "English" && !tr ? `<div class="warn">Para ver a NVI em português embaixo, importe o arquivo <b>por_nvi.json</b> em Ajustes → Textos.</div>` : "";
+  v.innerHTML = `
+  <div class="readtop">
+    <div class="chphoto" id="chPhoto"></div>
+    <div class="row" style="align-items:center"><div class="grow"><div class="readref">${esc(Books.name(book))} ${chapter}</div><div class="muted small">${esc(LANG[lang].pt)} · ${esc(ed ? ed.name : "sem texto")}${tr && T ? " → " + esc(tr.id === "eng_brenton" ? "Brenton" : tr.id === "por_nvi" ? "NVI" : "BSB") : ""}</div></div>
+      <button class="ghost" onclick="setTab('chapters')">Trocar</button></div>
+    ${a ? (p ? `<div id="ctl"></div>` : `<button class="primary" style="width:100%;margin-top:8px" onclick="openPassage('${lang}','${book}',${chapter},null,null,{autoplay:true})">▶︎ Ouvir ${esc(Books.name(book))} ${chapter}</button>`) : `<div class="muted small" style="margin-top:6px">⚠️ sem áudio deste capítulo em ${esc(LANG[lang].pt)}</div>`}
+  </div>
+  <div style="margin-top:10px">${langChips(lang)}</div>
+  ${trNote}
+  <div class="verses reading ${cls}" style="--text-size:${S.settings.textSize}px">
+    ${vv ? vv.map(verse).join("") : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (!Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
+  </div>`;
+  bindLangChips(v, switchLang);
+  showChapterPhoto();
+  if (p) renderControls(); else renderMini();
+}
 function updateStatus() {
   updateMarkBtn();
   const s = $("#status"); if (!s || !S.view) return;
@@ -1076,11 +1149,11 @@ function renderControls() {
   const playing = !audio.paused || !!P.gapTimer;
   c.innerHTML = `
     <input type="range" class="progress" id="prog" min="0" max="${audio.duration || 0}" step="0.1" value="${audio.currentTime || 0}">
-    <div class="row muted small"><span id="tcur">${fmt(audio.currentTime)}</span><span class="grow"></span>${S.tab === "study" ? `<button class="ghost small" onclick="restartVerse()">↺ início do versículo</button><span class="grow"></span>` : ""}<span>${fmt(audio.duration)}</span></div>
+    <div class="row muted small"><span id="tcur">${fmt(audio.currentTime)}</span><span class="grow"></span>${S.tab === "study" && !isReadingView() ? `<button class="ghost small" onclick="restartVerse()">↺ início do versículo</button><span class="grow"></span>` : ""}<span>${fmt(audio.duration)}</span></div>
     <div class="controls">
-      <button onclick="stepChapter(-1)" aria-label="Capítulo anterior">⏮</button><button onclick="stepVerse(-1)" aria-label="Versículo anterior">◀︎</button>
+      <button onclick="stepChapter(-1)" aria-label="Capítulo anterior">⏮</button>${isReadingView() ? `<button onclick="seekBy(-10)" aria-label="Voltar 10 segundos">↺10</button>` : `<button onclick="stepVerse(-1)" aria-label="Versículo anterior">◀︎</button>`}
       <button class="play" onclick="toggle()">${playing ? "❚❚" : "▶︎"}</button>
-      <button onclick="stepVerse(1)" aria-label="Próximo versículo">▶︎</button><button onclick="stepChapter(1)" aria-label="Próximo capítulo">⏭</button>
+      ${isReadingView() ? `<button onclick="seekBy(10)" aria-label="Avançar 10 segundos">10↻</button>` : `<button onclick="stepVerse(1)" aria-label="Próximo versículo">▶︎</button>`}<button onclick="stepChapter(1)" aria-label="Próximo capítulo">⏭</button>
     </div>
     <div class="opts" style="grid-template-columns:1fr 1fr">
       <select id="oSpeed">${[0.6, 0.75, 0.85, 1, 1.15, 1.25, 1.5].map(v => `<option value="${v}"${v === S.settings.speed ? " selected" : ""}>⏩ ${v}×</option>`).join("")}</select>
@@ -1423,7 +1496,8 @@ async function importText(file) {
   }
   if (!Object.keys(chapters).length) { toast("Nenhum versículo reconhecido no arquivo."); return; }
   let lang = meta.language;
-  if (!LANG[lang]) { const ans = prompt("Idioma do texto? (" + LANGS.map(l => l.pt).join(", ") + ")", "Inglês"); lang = (LANGS.find(l => l.pt.toLowerCase() === (ans || "").trim().toLowerCase()) || {}).id; if (!lang) { toast("Idioma não reconhecido."); return; } }
+  if (lang === "Portuguese") { /* NVI: só usada como tradução do inglês */ }
+  else if (!LANG[lang]) { const ans = prompt("Idioma do texto? (" + LANGS.map(l => l.pt).join(", ") + ")", "Inglês"); lang = (LANGS.find(l => l.pt.toLowerCase() === (ans || "").trim().toLowerCase()) || {}).id; if (!lang) { toast("Idioma não reconhecido."); return; } }
   const base = file.name.replace(/\.[^.]+$/, "");
   const id = /^[a-z]{3}_[a-z0-9]+$/.test(base) ? base : "user_" + lang.toLowerCase() + "_" + uid().slice(0, 5);
   const keys = Object.keys(chapters), hasNT = keys.some(k => Books.isNT(k.split(".")[0])), hasOT = keys.some(k => !Books.isNT(k.split(".")[0]));
@@ -1500,6 +1574,7 @@ async function boot() {
   try {
     const [settings, playlists, marks, tracks] = await Promise.all([DB.kvGet("settings"), DB.kvGet("playlists"), DB.kvGet("marks"), DB.all("tracks")]);
     if (settings) S.settings = { ...S.settings, ...settings };
+    if (!S.settings.langsV2) { S.settings.allLangs = true; S.settings.langsV2 = true; saveSettings(); }
     if (!S.settings.allLangs && !["Greek", "Hebrew"].includes(S.settings.lang)) S.settings.lang = "Greek";
     S.playlists = playlists || []; S.marks = marks || []; if (Array.isArray(S.marks)) S.marks = {};
     S.tracks = tracks || [];

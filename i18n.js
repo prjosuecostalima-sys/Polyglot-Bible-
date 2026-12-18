@@ -182,6 +182,8 @@
     "Septuaginta (Rahlfs)": "Septuagint (Rahlfs)", "Foto de": "Photo of", "Apagar as": "Delete the",
     "Português": "Português",
     "e": "and",
+    "Ouvir": "Listen to", "sem áudio deste capítulo em": "no audio for this chapter in", "sem texto": "no text",
+    "Para ver a NVI em português embaixo, importe o arquivo": "To see the Portuguese NVI below, import the file", "em Ajustes → Textos.": "in Settings → Texts.",
     "Tipo": "Type", "arquivos do app ✅": "app files ✅", "banco do Safari (antigo)": "Safari database (old)",
     "Armazenamento novo: trouxe": "New storage: brought", "textos e": "texts and", "fotos do antigo. Reabrindo…": "photos from the old one. Reopening…",
     "Copiando dados antigos…": "Copying old data…", "Copiando fotos…": "Copying photos…",
