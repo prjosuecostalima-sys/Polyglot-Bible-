@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.2";
+const VERSION = "web 3.3";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -267,6 +267,7 @@ S.photos = new Set(); S.photoUrls = {};
 const IMG_RE = /\.(jpe?g|png|heic|heif|webp|gif)$/i;
 function photoRef(path) {
   const q = path.replace(IMG_RE, ""), parts = q.split("/"), name = parts[parts.length - 1].trim();
+  const jn = name.match(/^Jn\s*[_.-]?\s*0*(\d{1,3})$/i); if (jn) return "JON." + +jn[1]; // nas fotos, Jn = Jonas (padrão português)
   let r = Ref.parse(name) || Ref.fromPath(q + ".mp3");
   if (r && r.book && r.chapter) return r.book + "." + r.chapter;
   const n = name.match(/^0*(\d{1,4})$/);
