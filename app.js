@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.8";
+const VERSION = "web 3.9";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -531,7 +531,7 @@ function skipOrWarn(opts, msg) {
     toast(msg + " — pulando.", 2500);
     S.skipped = (S.skipped || 0) + 1;
     if (S.skipped > 25) { S.skipped = 0; toast("Muitos itens seguidos sem áudio. Importe os áudios deste idioma.", 5000); return; }
-    setTimeout(() => playPlaylistItem(opts.playlist.id, opts.playlist.index + 1), 1200);
+    setTimeout(() => plStep(1), 1200);
   } else toast(msg + ".", 3500);
 }
 async function loadTrack(track) {
@@ -614,7 +614,7 @@ function passFinished() {
     return;
   }
   P.repeatCount = 0;
-  if (P.playlist) { nextAfterGap(() => playPlaylistItem(P.playlist.id, P.playlist.index + 1)); return; }
+  if (P.playlist) { nextAfterGap(() => plStep(1)); return; }
   if (!S.settings.autoAdvance) { pause(); renderControls(); return; }
   if (P.passage.whole) nextAfterGap(() => stepChapter(1));
   else if (P.passage.end === P.passage.start) nextAfterGap(() => stepVerse(1)); // modo versículo: passa ao próximo
@@ -722,6 +722,24 @@ async function adjustRest() {
 }
 
 // ---------- Playlists ----------
+// Aleatório: uma ordem embaralhada por playlist, refeita a cada início
+function plOrder(pl, fresh) {
+  if (!S.settings.shuffle) return null;
+  if (fresh || !S.shuf || S.shuf.id !== pl.id || S.shuf.order.length !== pl.items.length) {
+    const o = pl.items.map((_, i) => i); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+    S.shuf = { id: pl.id, order: o };
+  }
+  return S.shuf.order;
+}
+function plStart(id) { const pl = S.playlists.find(p => p.id === id); if (!pl) return; const o = plOrder(pl, true); playPlaylistItem(id, o ? o[0] : 0); }
+function plStep(d) {
+  if (!P.playlist) return; const pl = S.playlists.find(p => p.id === P.playlist.id); if (!pl) return;
+  const o = plOrder(pl); if (!o) return playPlaylistItem(pl.id, Math.max(0, P.playlist.index + d));
+  let pos = o.indexOf(P.playlist.index) + d;
+  if (pos >= o.length) { if (pl.loop) { const n = plOrder(pl, true); return playPlaylistItem(pl.id, n[0]); } pause(); P.playlist = null; toast("Fim da playlist."); return; }
+  playPlaylistItem(pl.id, o[Math.max(0, pos)]);
+}
+function toggleShuffle() { S.settings.shuffle = !S.settings.shuffle; S.shuf = null; saveSettings(); toast(S.settings.shuffle ? "🔀 Aleatório ligado" : "Ordem normal"); render(); }
 function playPlaylistItem(id, index) {
   const pl = S.playlists.find(p => p.id === id); if (!pl) return;
   if (index >= pl.items.length) { if (pl.loop && pl.items.length) index = 0; else { pause(); P.playlist = null; toast("Fim da playlist."); return; } }
@@ -872,11 +890,11 @@ function renderStudy(v) {
     <div class="row"><div class="nowref grow" id="nowRef">${esc(nowRefText())}</div>
       <div style="text-align:right"><div class="muted">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</div><button class="ghost" onclick="setTab('chapters')">Trocar</button></div></div>
     ${ctx ? `<div class="why${ctx.it.flag === "disputed" ? " disputed" : ""}">
-        <div class="whysub">${esc(ctx.sub)} · ${P.playlist.index + 1} de ${ctx.pl.items.length}</div>
+        <div class="whysub">${esc(ctx.sub)} · ${S.settings.shuffle && S.shuf && S.shuf.id === ctx.pl.id ? "🔀 " + (S.shuf.order.indexOf(P.playlist.index) + 1) : P.playlist.index + 1} de ${ctx.pl.items.length}</div>
         <div class="whymain">${esc(ctx.reason).replace(/[\u0590-\u05FF][\u0590-\u05FF־]*/g, m => `<bdi dir="rtl">${m}</bdi>`)}</div>
         <div class="whyrow">${ctx.it.flag === "disputed" ? `<span class="tag" style="color:var(--orange)">discutível</span>` : ""}${ctx.it.flag === "cf" ? `<span class="tag">veja também</span>` : ""}
           ${ctx.page ? `<span class="muted small">p. ${ctx.page}</span>` : ""}${ctx.link ? `<a href="${esc(ctx.link)}" target="_blank" rel="noopener">📖 Abrir no Logos</a>` : ""}
-          <span class="grow"></span><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${Math.max(0, P.playlist.index - 1)})">◀︎ item</button><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${P.playlist.index + 1})">item ▶︎</button></div>
+          <span class="grow"></span><button class="ghost${S.settings.shuffle ? " on" : ""}" onclick="toggleShuffle()" title="Aleatório">🔀${S.settings.shuffle ? " on" : ""}</button><button class="ghost" onclick="plStep(-1)">◀︎ item</button><button class="ghost" onclick="plStep(1)">item ▶︎</button></div>
       </div>` : ""}
     <div class="chphoto" id="chPhoto"></div>
     <div class="nowtext ${cls}" id="nowText">${nowVersesHtml() || `<div class="muted">Escolha um versículo acima (${mode === "chapter" ? "toca o capítulo a partir dele" : mode === "verse" ? "repete o versículo" : "toque no primeiro e no último"}).</div>`}</div>
@@ -1079,7 +1097,7 @@ function renderPlaylists(v) {
   const groups = new Map();
   for (const p of S.playlists) { const g = p.group || "Minhas playlists"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
   const sources = [...new Set(S.playlists.filter(p => p.source).map(p => p.source))];
-  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
+  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow${S.settings.shuffle ? " primary" : ""}" onclick="toggleShuffle()">🔀 Aleatório: ${S.settings.shuffle ? "ligado" : "desligado"}</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
   ${sources.map(src => `<div class="row small muted" style="margin:2px 4px">${esc(src)}: ${S.playlists.filter(p => p.source === src).length} playlists <span class="grow"></span><button class="ghost" data-rmsrc="${esc(src)}" style="color:var(--red)">Apagar todas</button></div>`).join("")}
   ${(() => {
     // grupos com "A › B" viram pastas dentro de pastas: toque para abrir e ir descendo
@@ -1109,7 +1127,7 @@ function renderPlaylists(v) {
     const body = d.querySelector(".plbody"); if (!body.innerHTML) { body.innerHTML = playlistItemsHtml(p); bindItems(body); }
   }));
   bindItems(v);
-  v.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); setTab("study"); playPlaylistItem(b.dataset.play, 0); });
+  v.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); setTab("study"); plStart(b.dataset.play); });
   v.querySelectorAll("[data-loop]").forEach(c => c.onchange = () => { S.playlists.find(p => p.id === c.dataset.loop).loop = c.checked; savePlaylists(); });
   v.querySelectorAll("[data-ren]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.ren); const n = prompt("Novo nome:", p.name); if (n) { p.name = n; savePlaylists(); render(); } });
   v.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.rm); if (confirm(`Apagar a playlist "${p.name}"?`)) { if (p.builtin) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), p.id]; saveSettings(); } (S.deletedPl ||= new Set()).add(p.id); S.playlists = S.playlists.filter(x => x !== p); savePlaylists(); render(); } });

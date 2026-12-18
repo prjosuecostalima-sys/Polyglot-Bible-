@@ -170,3 +170,6 @@ mark { background: rgba(255,214,10,.35); color: inherit; border-radius: 4px; pad
 /* 3.7: subpastas de playlists */
 details.subgroup { margin: 6px 0 6px 10px; border-left: 3px solid var(--accent); padding-left: 8px; }
 details.subgroup > summary { font-size: 15px; }
+
+/* 3.9: aleatório */
+button.ghost.on { background: var(--accent); color: #fff; border-radius: 8px; }
