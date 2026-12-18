@@ -167,3 +167,6 @@ mark { background: rgba(255,214,10,.35); color: inherit; border-radius: 4px; pad
 .chphoto { margin: 10px -4px 6px; border-radius: 14px; overflow: hidden; background: var(--card2); min-height: 120px; display: flex; align-items: center; justify-content: center; }
 .chphoto img { display: block; width: 100%; max-height: 46vh; object-fit: contain; background: #000; }
 .chphoto .nophoto { color: var(--muted); text-align: center; padding: 24px 12px; font-size: 15px; }
+/* 3.7: subpastas de playlists */
+details.subgroup { margin: 6px 0 6px 10px; border-left: 3px solid var(--accent); padding-left: 8px; }
+details.subgroup > summary { font-size: 15px; }

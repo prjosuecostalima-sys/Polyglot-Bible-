@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.6";
+const VERSION = "web 3.7";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1008,11 +1008,22 @@ function renderPlaylists(v) {
   const sources = [...new Set(S.playlists.filter(p => p.source).map(p => p.source))];
   v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
   ${sources.map(src => `<div class="row small muted" style="margin:2px 4px">${esc(src)}: ${S.playlists.filter(p => p.source === src).length} playlists <span class="grow"></span><button class="ghost" data-rmsrc="${esc(src)}" style="color:var(--red)">Apagar todas</button></div>`).join("")}
-  ${[...groups].map(([g, ps]) => `<details class="group"${S.openGroup === g || groups.size === 1 ? " open" : ""} data-group="${esc(g)}"><summary><b>${esc(g)}</b> <span class="muted small">(${ps.length})</span></summary>${ps.map(playlistCard).join("")}</details>`).join("")}`;
+  ${(() => {
+    // grupos com "A › B" viram pastas dentro de pastas: toque para abrir e ir descendo
+    S.openGroups ||= new Set();
+    const tree = new Map();
+    for (const [g, ps] of groups) { const [top, sub] = g.split(" › "); if (!tree.has(top)) tree.set(top, { direct: [], subs: new Map() }); const t = tree.get(top); if (sub) t.subs.set(sub, ps); else t.direct.push(...ps); }
+    const det = (key, label, n, inner, cls) => `<details class="${cls}"${S.openGroups.has(key) || tree.size === 1 && cls === "group" ? " open" : ""} data-group="${esc(key)}"><summary><b>${esc(label)}</b> <span class="muted small">(${n})</span></summary>${inner}</details>`;
+    return [...tree].map(([top, t]) => {
+      const n = t.direct.length + [...t.subs.values()].reduce((s, x) => s + x.length, 0);
+      const inner = [...t.subs].map(([sub, ps]) => det(top + " › " + sub, sub, ps.length, ps.map(playlistCard).join(""), "group subgroup")).join("") + t.direct.map(playlistCard).join("");
+      return det(top, top, n, inner, "group");
+    }).join("");
+  })()}`;
   $("#plAdd").onclick = () => { const n = prompt("Nome da playlist:"); if (n) { S.playlists.push({ id: uid(), name: n, items: [] }); savePlaylists(); render(); } };
   $("#plImport").onclick = () => $("#pickPlaylists").click();
   $("#plRecover").onclick = () => recoverPlaylists();
-  v.querySelectorAll("details.group").forEach(d => d.addEventListener("toggle", () => { if (d.open) S.openGroup = d.dataset.group; }));
+  v.querySelectorAll("details.group").forEach(d => d.addEventListener("toggle", e => { e.stopPropagation(); S.openGroups ||= new Set(); d.open ? S.openGroups.add(d.dataset.group) : S.openGroups.delete(d.dataset.group); }));
   const bindItems = root => {
     const sp = s => { const [id, i] = s.split(":"); return [S.playlists.find(p => p.id === id), +i]; };
     root.querySelectorAll("[data-pi]").forEach(b => b.onclick = () => { const [p, i] = sp(b.dataset.pi); setTab("study"); playPlaylistItem(p.id, i); });
