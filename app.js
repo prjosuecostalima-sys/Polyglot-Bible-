@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.3";
+const VERSION = "web 3.4";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -265,16 +265,30 @@ function hideProgress() { $("#sheet").hidden = true; $("#sheet").innerHTML = "";
 // Guardadas no mesmo armazenamento dos áudios (blobs, chave "photo:GEN.1"); a lista fica em kv "photos".
 S.photos = new Set(); S.photoUrls = {};
 const IMG_RE = /\.(jpe?g|png|heic|heif|webp|gif)$/i;
+// Abreviações do projeto de fotos (padrão português das pastas "N. Livro XXimagens")
+const PHOTO_ABBR = { gn:"GEN", ex:"EXO", lv:"LEV", nm:"NUM", nu:"NUM", dt:"DEU", js:"JOS", jz:"JDG", rt:"RUT", "1sm":"1SA", "2sm":"2SA", "1rs":"1KI", "2rs":"2KI", "1cr":"1CH", "2cr":"2CH",
+  ed:"EZR", ne:"NEH", et:"EST", "jó":"JOB", job:"JOB", sl:"PSA", pv:"PRO", ec:"ECC", ct:"SNG", is:"ISA", jr:"JER", lm:"LAM", ez:"EZK", dn:"DAN", os:"HOS", jl:"JOL", am:"AMO", ob:"OBA",
+  jn:"JON", mq:"MIC", na:"NAM", hc:"HAB", sf:"ZEP", ag:"HAG", zc:"ZEC", ml:"MAL", mt:"MAT", mc:"MRK", lc:"LUK", jo:"JHN", sjo:"JHN", at:"ACT", rm:"ROM", "1co":"1CO", "2co":"2CO",
+  gl:"GAL", ef:"EPH", fp:"PHP", cl:"COL", "1ts":"1TH", "2ts":"2TH", "1tm":"1TI", "2tm":"2TI", tt:"TIT", fl:"PHM", fm:"PHM", hb:"HEB", tg:"JAS", "1pd":"1PE", "2pd":"2PE", "1pe":"1PE", "2pe":"2PE",
+  "1jo":"1JN", "2jo":"2JN", "3jo":"3JN", jd:"JUD", ap:"REV" };
 function photoRef(path) {
   const q = path.replace(IMG_RE, ""), parts = q.split("/"), name = parts[parts.length - 1].trim();
-  const jn = name.match(/^Jn\s*[_.-]?\s*0*(\d{1,3})$/i); if (jn) return "JON." + +jn[1]; // nas fotos, Jn = Jonas (padrão português)
+  const order = Object.keys((S.index.eng_bsb || {}).chapters || {}), books = [...new Set(order.map(k => k.split(".")[0]))];
+  // 1) "Gn05", "1Sm03", "Jó01", "Jo08. 25", "Dt06 " — abreviação + capítulo
+  const m = name.match(/^([1-3]?\s?[A-Za-zÀ-ÿ]{1,4})\s*[_.-]?\s*0*(\d{1,3})/);
+  if (m) {
+    let book = PHOTO_ABBR[m[1].replace(/\s/g, "").toLowerCase()];
+    // a pasta "40 Mateus Mtimagens" manda, quando o caminho vem junto
+    for (let i = parts.length - 2; i >= 0 && !book; i--) { const f = parts[i].match(/^(\d{1,2})\s*[.-]?\s/); if (f && +f[1] >= 1 && +f[1] <= 66) book = books[+f[1] - 1]; }
+    if (!book) { const r = Ref.parse(name); if (r) book = r.book; }
+    if (book) return book + "." + +m[2];
+  }
   let r = Ref.parse(name) || Ref.fromPath(q + ".mp3");
   if (r && r.book && r.chapter) return r.book + "." + r.chapter;
   const n = name.match(/^0*(\d{1,4})$/);
   if (n) {
-    for (let i = parts.length - 2; i >= 0; i--) { const f = Ref.parse(parts[i]) || (Books.code && Books.code(parts[i]) ? { book: Books.code(parts[i]) } : null); if (f && f.book) return f.book + "." + +n[1]; }
-    const order = Object.keys((S.index.eng_bsb || {}).chapters || {}); const k = +n[1];
-    if (k >= 1 && k <= order.length) return order[k - 1]; // número corrido 1–1189
+    for (let i = parts.length - 2; i >= 0; i--) { const f = parts[i].match(/^(\d{1,2})\s*[.-]?\s/); if (f && +f[1] >= 1 && +f[1] <= 66) return books[+f[1] - 1] + "." + +n[1]; const g = Ref.parse(parts[i]); if (g && g.book) return g.book + "." + +n[1]; }
+    const k = +n[1]; if (k >= 1 && k <= order.length) return order[k - 1]; // número corrido 1–1189
   }
   return null;
 }
