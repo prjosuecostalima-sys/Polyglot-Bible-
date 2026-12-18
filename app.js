@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 5.1";
+const VERSION = "web 5.2";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -336,14 +336,25 @@ async function photoUrl(key) {
   const b = await DB.get("blobs", "photo:" + key); if (!b) return null;
   return S.photoUrls[key] = URL.createObjectURL(b);
 }
+// As fotos seguem a numeração das Bíblias em português (igual à inglesa). O texto hebraico tem
+// outra divisão em alguns lugares (Joel 3:1 hebraico = Joel 2:28; Malaquias 3:19 = 4:1; Números 17:1 = 16:36…),
+// então a foto vem do capítulo português do versículo que está tocando.
+function photoChapter() {
+  const v = S.view; if (!v) return 1;
+  if (v.lang !== "Hebrew" || Books.isNT(v.book)) return v.chapter;
+  const al = alignFor(v.book), rows = al && al[v.chapter]; if (!rows) return v.chapter;
+  const verse = (P.verse && rows[P.verse]) ? P.verse : 1, row = rows[verse];
+  return row && row[2] ? row[2][0] : v.chapter;
+}
 async function showChapterPhoto() {
   const box = $("#chPhoto"); if (!box || !S.view) return;
-  const key = S.view.book + "." + S.view.chapter;
-  if (box.dataset.key === key && box.querySelector("img")) return;
-  box.dataset.key = key;
+  const key = S.view.book + "." + photoChapter();
+  if (box.dataset.key === key && (box.querySelector("img") || box.dataset.busy)) return;
+  box.dataset.key = key; box.dataset.busy = "1";
   const url = await photoUrl(key).catch(() => null);
+  delete box.dataset.busy; if (box.dataset.key !== key) return;
   if ($("#chPhoto") !== box) return;
-  box.innerHTML = url ? `<img src="${url}" alt="Foto de ${esc(key)}">` : `<div class="nophoto">🖼 Sem foto para ${esc(Books.name(S.view.book))} ${S.view.chapter}<br><span class="small">Importe as fotos em Ajustes → Fotos dos capítulos</span></div>`;
+  box.innerHTML = url ? `<img src="${url}" alt="Foto de ${esc(key)}">` : `<div class="nophoto">🖼 Sem foto para ${esc(Books.name(S.view.book))} ${key.split(".")[1]}<br><span class="small">Importe as fotos em Ajustes → Fotos dos capítulos</span></div>`;
 }
 
 
@@ -975,6 +986,7 @@ function updateNow() {
   document.querySelectorAll("#vstrip button.on").forEach(b => b.classList.remove("on"));
   const sb = document.querySelector(`#vstrip [data-vs="${P.verse}"]`); if (sb) { sb.classList.add("on"); const st = $("#vstrip"); if (st) st.scrollLeft = sb.offsetLeft - st.clientWidth / 2 + sb.clientWidth / 2; }
   const t = $("#nowText"); if (t) t.innerHTML = nowVersesHtml();
+  showChapterPhoto();
 }
 function renderStudy(v) {
   $("#title").textContent = "Estudo";
