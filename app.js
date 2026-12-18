@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 4.2";
+const VERSION = "web 4.3";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -702,6 +702,13 @@ function stepChapter(d) {
   openPassage((P.passage || S.view).lang, n.book, n.chapter, null, null, { autoplay: true });
 }
 function seekTo(sec) { if (P.kind) { audio.currentTime = sec; } }
+// volta ao início do versículo que está tocando
+function restartVerse() {
+  if (!P.kind) return;
+  const s = P.kind === "chapter" && P.times ? P.times[P.verse] : null;
+  audio.currentTime = s != null ? Math.max(0, s - 0.1) : 0;
+  if (audio.paused) toggle();
+}
 
 function onVerseChange() {
   document.querySelectorAll(".v.on").forEach(e => e.classList.remove("on"));
@@ -942,7 +949,6 @@ function renderStudy(v) {
   const syncNote = a && a.kind === "chapter" && a.files.length > 1 ? `<div class="warn">Capítulo em ${a.files.length} partes: sem acompanhamento por versículo.</div>` : "";
   v.innerHTML = `
   <div class="stickybar">
-    ${langChips(lang)}
     ${a && a.kind === "chapter" && a.files.length === 1 && p ? `<div class="row markrow"><button class="primary grow" id="markBtn" onclick="markNext()">⏱ Marcar início do v. ${nextMarkVerse() || 1}</button><button onclick="undoMark()" title="Desfazer a última marca">↩︎</button><button onclick="adjustRest()" title="Recalcular o resto do capítulo com as suas marcas">↻</button></div>` : ""}
   </div>
   <div class="card now">
@@ -960,6 +966,7 @@ function renderStudy(v) {
     <div class="status" id="status" hidden>${esc(statusLine(p))}</div>
     ${syncNote}
     <div id="ctl"></div>
+    <div style="margin-top:10px">${langChips(lang)}</div>
     <div class="row" style="gap:6px;margin-top:10px">
       <div class="seg grow" id="mode">
         <button data-m="chapter" class="${mode === "chapter" ? "on" : ""}">Capítulo</button>
@@ -1005,8 +1012,8 @@ function renderControls() {
   if (!c) { renderMini(); renderCar(); return; }
   const playing = !audio.paused || !!P.gapTimer;
   c.innerHTML = `
-    ${S.tab === "study" ? "" : `<input type="range" class="progress" id="prog" min="0" max="${audio.duration || 0}" step="0.1" value="${audio.currentTime || 0}">`}
-    <div class="row muted small"><span id="tcur">${fmt(audio.currentTime)}</span><span class="grow"></span><span>${fmt(audio.duration)}</span></div>
+    <input type="range" class="progress" id="prog" min="0" max="${audio.duration || 0}" step="0.1" value="${audio.currentTime || 0}">
+    <div class="row muted small"><span id="tcur">${fmt(audio.currentTime)}</span><span class="grow"></span>${S.tab === "study" ? `<button class="ghost small" onclick="restartVerse()">↺ início do versículo</button><span class="grow"></span>` : ""}<span>${fmt(audio.duration)}</span></div>
     <div class="controls">
       <button onclick="stepChapter(-1)" aria-label="Capítulo anterior">⏮</button><button onclick="stepVerse(-1)" aria-label="Versículo anterior">◀︎</button>
       <button class="play" onclick="toggle()">${playing ? "❚❚" : "▶︎"}</button>

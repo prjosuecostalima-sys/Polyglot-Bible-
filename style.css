@@ -176,3 +176,9 @@ button.ghost.on { background: var(--accent); color: #fff; border-radius: 8px; }
 /* 4.1: cores palavra ↔ tradução; forma estudada com anel amarelo */
 .w.study { outline: 2.5px solid #ffd43b; outline-offset: 2px; border-radius: 999px; padding: 0 3px; }
 .verses .tr .w, .nowtr .w { opacity: .95; }
+/* 4.3: referência e foto menores, mais espaço para o texto */
+.nowref { font-size: 32px; letter-spacing: -.5px; }
+.chphoto { min-height: 0; margin: 6px -4px 4px; }
+.chphoto img { max-height: 28vh; }
+.chphoto .nophoto { padding: 10px 12px; font-size: 13px; }
+.stickybar:empty, .stickybar:not(:has(*)) { display: none; }
