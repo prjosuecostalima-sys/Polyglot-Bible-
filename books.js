@@ -29,6 +29,10 @@ BOOK_ROWS.forEach((r, i) => { BOOK_INFO[r[0]] = { code: r[0], pt: r[1], en: r[2]
 const BOOK_ORDER = ["GEN","EXO","LEV","NUM","DEU","JOS","JDG","RUT","1SA","2SA","1KI","2KI","1CH","2CH","1ES","EZR","NEH","TOB","JDT","EST","1MA","2MA","3MA","4MA","JOB","PSA","ODE","PRO","ECC","SNG","WIS","SIR","PSS","ISA","JER","BAR","LAM","LJE","EZK","SUS","DAN","BEL","HOS","JOL","AMO","OBA","JON","MIC","NAM","HAB","ZEP","HAG","ZEC","MAL","MAT","MRK","LUK","JHN","ACT","ROM","1CO","2CO","GAL","EPH","PHP","COL","1TH","2TH","1TI","2TI","TIT","PHM","HEB","JAS","1PE","2PE","1JN","2JN","3JN","JUD","REV"];
 const BOOK_RANK = {}; BOOK_ORDER.forEach((c, i) => { BOOK_RANK[c] = i; });
 
+const ABBR_EN = (() => {
+  const p = "GEN Gen EXO Exod LEV Lev NUM Num DEU Deut JOS Josh JDG Judg RUT Ruth 1SA 1Sam 2SA 2Sam 1KI 1Kgs 2KI 2Kgs 1CH 1Chr 2CH 2Chr EZR Ezra NEH Neh EST Esth JOB Job PSA Ps PRO Prov ECC Eccl SNG Song ISA Isa JER Jer LAM Lam EZK Ezek DAN Dan HOS Hos JOL Joel AMO Amos OBA Obad JON Jonah MIC Mic NAM Nah HAB Hab ZEP Zeph HAG Hag ZEC Zech MAL Mal MAT Matt MRK Mark LUK Luke JHN John ACT Acts ROM Rom 1CO 1Cor 2CO 2Cor GAL Gal EPH Eph PHP Phil COL Col 1TH 1Thess 2TH 2Thess 1TI 1Tim 2TI 2Tim TIT Titus PHM Phlm HEB Heb JAS Jas 1PE 1Pet 2PE 2Pet 1JN 1John 2JN 2John 3JN 3John JUD Jude REV Rev".split(" ");
+  const d = {}; for (let i = 0; i < p.length - 1; i += 2) d[p[i]] = p[i + 1]; return d;
+})();
 const ABBR = (() => {
   const p = "GEN Gn EXO Êx LEV Lv NUM Nm DEU Dt JOS Js JDG Jz RUT Rt 1SA 1Sm 2SA 2Sm 1KI 1Rs 2KI 2Rs 1CH 1Cr 2CH 2Cr 1ES 1Ed EZR Ed NEH Ne TOB Tb JDT Jt EST Et 1MA 1Mc 2MA 2Mc 3MA 3Mc 4MA 4Mc JOB Jó PSA Sl ODE Odes PRO Pv ECC Ec SNG Ct WIS Sb SIR Eclo PSS SlSal HOS Os AMO Am MIC Mq JOL Jl OBA Ob JON Jn NAM Na HAB Hc ZEP Sf HAG Ag ZEC Zc MAL Ml ISA Is JER Jr BAR Br LAM Lm LJE CtJr EZK Ez SUS Sus DAN Dn BEL Bel MAT Mt MRK Mc LUK Lc JHN Jo ACT At ROM Rm 1CO 1Co 2CO 2Co GAL Gl EPH Ef PHP Fp COL Cl 1TH 1Ts 2TH 2Ts 1TI 1Tm 2TI 2Tm TIT Tt PHM Fm HEB Hb JAS Tg 1PE 1Pe 2PE 2Pe 1JN 1Jo 2JN 2Jo 3JN 3Jo JUD Jd REV Ap".split(" ");
   const d = {}; for (let i = 0; i < p.length - 1; i += 2) d[p[i]] = p[i + 1]; return d;
@@ -139,9 +143,9 @@ for (const [k, v] of Object.entries(EXTRA)) if (!EXACT_ALIASES[k]) EXACT_ALIASES
 
 const Books = {
   info: BOOK_INFO, order: BOOK_ORDER,
-  abbr: c => ABBR[c] || c,
+  abbr: c => (window.UI_EN && ABBR_EN[c]) || ABBR[c] || c,
   rank: c => (c in BOOK_RANK ? BOOK_RANK[c] : 999),
-  name: c => (BOOK_INFO[c] ? BOOK_INFO[c].pt : c),
+  name: c => (BOOK_INFO[c] ? (window.UI_EN ? BOOK_INFO[c].en || BOOK_INFO[c].pt : BOOK_INFO[c].pt) : c),
   isNT: c => !!(BOOK_INFO[c] && BOOK_INFO[c].nt),
   normalize(raw) {
     let s = raw.normalize("NFC").toLowerCase().replace(/_/g, " ");

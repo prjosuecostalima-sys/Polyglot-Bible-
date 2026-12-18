@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 4.7";
+const VERSION = "web 4.9";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1308,7 +1308,7 @@ async function renderSettings(v) {
   </div>
   <div class="card"><h2>Textos</h2>
     ${activeLangs().map(l => edSel(l.id, "ot") + edSel(l.id, "nt")).join("")}
-    <p class="muted small">NIV e LXX não ficam no site (direitos autorais). Importe os arquivos <b>eng_niv.json</b> e <b>grc_lxx.json</b> uma vez; eles ficam só neste iPhone.</p>
+    <p class="muted small">NIV e LXX não ficam no site (direitos autorais). Importe os arquivos <b>eng_niv.json</b> <span class="i18n-and">e</span> <b>grc_lxx.json</b> uma vez; eles ficam só neste iPhone.</p>
     <button id="sImpText">📄 Importar texto (JSON ou TXT)</button>
     <ul class="list">${S.userEditions.map(e => `<li><div class="t">${esc(e.name)}<div class="sub">${esc(LANG[e.lang]?.pt)} · importado</div></div><button class="ghost" data-rmed="${e.id}" style="color:var(--red)">Apagar</button></li>`).join("")}</ul>
   </div>
@@ -1321,6 +1321,7 @@ async function renderSettings(v) {
     <p class="muted small">“Sincronizar” calcula de uma vez onde começa cada versículo nos áudios por capítulo (LXX, alemão, francês…). Pode demorar; dá para parar e continuar depois.</p>
     <div class="muted small" id="sStore"></div>
   </div>
+  <div class="card"><h2>Idioma da interface</h2><div class="seg"><button class="${window.UI_EN ? "" : "on"}" onclick="setUiLang('pt')">Português</button><button class="${window.UI_EN ? "on" : ""}" onclick="setUiLang('en')">English</button></div></div>
   <div class="card"><h2>Armazenamento</h2><div class="muted small" id="storInfo">Verificando…</div><button id="storTest" style="margin-top:8px">🩺 Testar armazenamento</button><div class="small" id="storTestOut"></div></div>
   <div class="card"><h2>Bible Brain (áudio com tempo de cada versículo)</h2><p class="muted small">Grátis, da Faith Comes By Hearing. Peça a chave em 4.dbt.io/api_key/request e cole aqui (ela fica só no seu iPhone).</p>
     <input id="bbKey" type="password" placeholder="Chave (API key)" value="${esc(st.bbKey || "")}" style="width:100%;margin:6px 0">
