@@ -23,3 +23,5 @@ com repetição, playlists e modo carro. Funciona no iPhone como app (Safari ›
 
 ## Hebraico
 Texto hebraico (WLC) e morfologia das playlists de binyanim: Open Scriptures Hebrew Bible (morphhb), CC BY 4.0 — https://github.com/openscriptures/morphhb
+
+Alinhamento grego/hebraico–inglês para destacar a tradução: Berean Standard Bible translation tables (domínio público), via github.com/bridgeconn/berean-build.

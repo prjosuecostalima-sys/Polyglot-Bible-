@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.9";
+const VERSION = "web 4.0";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -840,6 +840,26 @@ function highlightForm(text, form) {
   const f = esc(form).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return t.replace(new RegExp("(^|[\\s(“\"'·,;.־])(" + f + ")(?=[\\s,.;·:!?”\"')־׃]|$)", "gu"), '$1<mark>$2</mark>');
 }
+// destaca, na tradução inglesa, as palavras que traduzem a forma estudada (alinhamento da BSB)
+function highlightWords(text, words) {
+  const t = esc(text); if (!words || !words.length) return t;
+  let out = "", pos = 0;
+  for (const w of words) {
+    const re = new RegExp("(^|[^\\p{L}])(" + esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")(?![\\p{L}])", "u");
+    const m = re.exec(t.slice(pos)); if (!m) continue;
+    const s = pos + m.index + m[1].length; out += t.slice(pos, s) + "<mark>" + m[2] + "</mark>"; pos = s + m[2].length;
+  }
+  return (out + t.slice(pos)).replace(/<\/mark>(\s+)<mark>/g, "$1");
+}
+function trFor(p, n, trMap) {
+  const ctx = nowContext(), it = ctx && ctx.it;
+  if (it && it.en && n === it.start) {
+    let txt = trMap[n];
+    if (it.enRef) { const tr = translationEdition(p.book), vv = tr && versesOf(tr, p.book + "." + it.enRef[0]); const f = vv && vv.find(x => x[0] === it.enRef[1]); if (f) txt = f[1]; }
+    return txt ? highlightWords(txt, it.en) : "";
+  }
+  return trMap[n] ? esc(trMap[n]) : "";
+}
 function nowRefText() {
   const p = P.passage; if (!p) return S.view ? Books.abbr(S.view.book) + " " + S.view.chapter : "";
   if (!p.whole && p.end !== p.start) return `${Books.abbr(p.book)} ${p.chapter}:${p.start}–${p.end}`;
@@ -852,7 +872,7 @@ function nowVersesHtml() {
   const trMap = tvv ? Object.fromEntries(tvv) : {};
   const nums = !p.whole && p.end !== p.start ? vv.filter(([n]) => n >= p.start && n <= p.end) : vv.filter(([n]) => n === P.verse);
   const ctx = nowContext();
-  return nums.map(([n, t]) => `<div class="nowv"><span class="n">${n}</span>${highlightForm(t, ctx && ctx.form)}${trMap[n] ? `<div class="nowtr">${esc(trMap[n])}</div>` : ""}</div>`).join("");
+  return nums.map(([n, t]) => `<div class="nowv"><span class="n">${n}</span>${highlightForm(t, ctx && ctx.form)}${(x => x ? `<div class="nowtr">${x}</div>` : "")(trFor(p, n, trMap))}</div>`).join("");
 }
 function updateNow() {
   const r = $("#nowRef"); if (r) r.textContent = nowRefText();
