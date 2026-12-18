@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 4.6";
+const VERSION = "web 4.7";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -421,7 +421,19 @@ async function bbDownload(fs, list) {
 
 
 // ---------- Cores: cada palavra do original e a sua tradução inglesa (BSB) na mesma cor ----------
-const RAINBOW = ["#ff6b6b", "#ffa94d", "#ffe066", "#69db7c", "#4dabf7", "#9775fa", "#f783ac"];
+const RAINBOW_DARK = ["#ff6b6b", "#ffa94d", "#ffe066", "#69db7c", "#4dabf7", "#9775fa", "#f783ac"];
+const RAINBOW_LIGHT = ["#d62828", "#e06c00", "#a88400", "#2b8a3e", "#1864ab", "#5f3dc4", "#c2255c"];
+let RAINBOW = document.documentElement.dataset.theme === "light" ? RAINBOW_LIGHT : RAINBOW_DARK;
+if (document.documentElement.dataset.theme === "light") { const b = document.getElementById("themeBtn"); if (b) b.textContent = "🌙"; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = "#f6f4ef"; }
+function toggleTheme() {
+  const light = document.documentElement.dataset.theme !== "light";
+  if (light) document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem("pgTheme", light ? "light" : "dark"); } catch (e) {}
+  RAINBOW = light ? RAINBOW_LIGHT : RAINBOW_DARK;
+  const b = document.getElementById("themeBtn"); if (b) b.textContent = light ? "🌙" : "☀️";
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? "#f6f4ef" : "#0f1115";
+  render();
+}
 S.align = {};
 function alignFor(book) {
   if (S.align[book] !== undefined) return S.align[book] instanceof Promise ? null : S.align[book];
