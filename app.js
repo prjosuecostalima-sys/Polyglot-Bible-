@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.0";
+const VERSION = "web 6.1";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -315,12 +315,15 @@ async function importPhotos(fileList) {
     } else if (IMG_RE.test(f.name)) items.push({ path: f.webkitRelativePath || f.name, file: async () => f });
   }
   if (!items.length) { hideProgress(); toast("Nenhuma foto encontrada."); return; }
-  let ok = 0; const bad = [];
+  let ok = 0, kept = 0; const bad = [];
+  const edited = new Set((await DB.kvGet("photosEdited").catch(() => null)) || []);
   for (let i = 0; i < items.length; i++) {
     const key = photoRef(items[i].path);
     if (!key) { bad.push(items[i].path.split("/").pop()); continue; }
     try {
       const blob = await shrinkImage(await items[i].file());
+      // foto pintada no app: a pintura fica; a nova vira só a "original" (para Restaurar)
+      if (edited.has(key)) { await DB.put("blobs", blob, "photoOrig:" + key); kept++; continue; }
       await DB.put("blobs", blob, "photo:" + key);
       if (S.photoUrls[key]) { URL.revokeObjectURL(S.photoUrls[key]); delete S.photoUrls[key]; }
       S.photos.add(key); ok++;
@@ -329,7 +332,7 @@ async function importPhotos(fileList) {
   }
   try { await DB.kvSet("photos", [...S.photos]); } catch (e) {}
   hideProgress(); render();
-  toast(`🖼 ${ok} fotos importadas` + (bad.length ? ` · ${bad.length} sem capítulo reconhecido (ex.: ${bad.slice(0, 3).join(", ")})` : ""), 9000);
+  toast(`🖼 ${ok} fotos importadas` + (kept ? ` · ${kept} pintadas no app foram mantidas` : "") + (bad.length ? ` · ${bad.length} sem capítulo reconhecido (ex.: ${bad.slice(0, 3).join(", ")})` : ""), 9000);
 }
 async function photoUrl(key) {
   if (!S.photos.has(key)) return null;
@@ -354,6 +357,48 @@ function photoChapter() {
   const verse = (P.verse && rows[P.verse]) ? P.verse : 1, row = rows[verse];
   return row && row[2] ? row[2][0] : v.chapter;
 }
+// ---------- Pincel preto nas fotos dos capítulos ----------
+async function editPhoto(key) {
+  const b = await DB.get("blobs", "photo:" + key); if (!b) return;
+  const hasOrig = !!(await DB.get("blobs", "photoOrig:" + key).catch(() => null));
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(b); });
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const ov = document.createElement("div"); ov.className = "pheditor";
+  ov.innerHTML = `<div class="phbar"><button id="phCancel">Cancelar</button><span class="grow"></span><button id="phUndo">↩︎</button><button class="primary" id="phSave">Salvar</button></div>
+    <div class="phwrap"><canvas id="phCanvas" width="${W}" height="${H}"></canvas></div>
+    <div class="phbar"><span class="muted small">Pincel:</span><button data-w="0.012">fino</button><button data-w="0.03" class="on">médio</button><button data-w="0.07">grosso</button><span class="grow"></span>${hasOrig ? `<button id="phRestore" style="color:var(--red)">Restaurar original</button>` : ""}</div>`;
+  document.body.appendChild(ov); document.body.style.overflow = "hidden";
+  const cv = ov.querySelector("#phCanvas"), ctx = cv.getContext("2d");
+  let width = 0.03, strokes = [], cur = null;
+  const redraw = () => { ctx.drawImage(img, 0, 0, W, H); ctx.strokeStyle = "#000"; ctx.fillStyle = "#000"; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const s of strokes) { ctx.lineWidth = s.w; ctx.beginPath(); ctx.moveTo(s.p[0][0], s.p[0][1]); for (const [x, y] of s.p) ctx.lineTo(x, y); if (s.p.length === 1) ctx.lineTo(s.p[0][0] + 0.1, s.p[0][1]); ctx.stroke(); } };
+  redraw();
+  const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+  cv.addEventListener("pointerdown", e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); cur = { w: width * Math.max(W, H), p: [pt(e)] }; strokes.push(cur); redraw(); });
+  cv.addEventListener("pointermove", e => { if (!cur) return; e.preventDefault(); cur.p.push(pt(e)); const n = cur.p.length; ctx.lineWidth = cur.w; ctx.beginPath(); ctx.moveTo(...cur.p[n - 2]); ctx.lineTo(...cur.p[n - 1]); ctx.stroke(); });
+  const up = () => { cur = null; }; cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  ov.querySelectorAll("[data-w]").forEach(bt => bt.onclick = () => { width = +bt.dataset.w; ov.querySelectorAll("[data-w]").forEach(x => x.classList.toggle("on", x === bt)); });
+  const close = () => { ov.remove(); document.body.style.overflow = ""; URL.revokeObjectURL(img.src); };
+  const refresh = () => { if (S.photoUrls[key]) { URL.revokeObjectURL(S.photoUrls[key]); delete S.photoUrls[key]; } const box = $("#chPhoto"); if (box) box.dataset.key = ""; showChapterPhoto(); };
+  ov.querySelector("#phCancel").onclick = () => { if (!strokes.length || confirm("Sair sem salvar a pintura?")) close(); };
+  ov.querySelector("#phUndo").onclick = () => { strokes.pop(); redraw(); };
+  ov.querySelector("#phSave").onclick = async () => {
+    if (!strokes.length) { close(); return; }
+    const out = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.9));
+    if (!hasOrig) await DB.put("blobs", b, "photoOrig:" + key);
+    await DB.put("blobs", out, "photo:" + key);
+    const ed = new Set((await DB.kvGet("photosEdited").catch(() => null)) || []); ed.add(key); await DB.kvSet("photosEdited", [...ed]);
+    close(); refresh(); toast("Foto salva com a pintura.");
+  };
+  const rs = ov.querySelector("#phRestore");
+  if (rs) rs.onclick = async () => {
+    if (!confirm("Voltar à foto original, sem nenhuma pintura?")) return;
+    const o = await DB.get("blobs", "photoOrig:" + key); if (o) await DB.put("blobs", o, "photo:" + key);
+    await DB.del("blobs", "photoOrig:" + key);
+    const ed = new Set((await DB.kvGet("photosEdited").catch(() => null)) || []); ed.delete(key); await DB.kvSet("photosEdited", [...ed]);
+    close(); refresh(); toast("Foto original restaurada.");
+  };
+}
 // Salmos da LXX → numeração das Bíblias em português
 function lxxPsalmPT(c) { return c <= 8 || c >= 148 ? c : c === 9 ? 9 : c <= 112 ? c + 1 : c === 113 ? 114 : c <= 115 ? 116 : c <= 145 ? c + 1 : 147; }
 async function showChapterPhoto() {
@@ -364,7 +409,7 @@ async function showChapterPhoto() {
   const url = await photoUrl(key).catch(() => null);
   delete box.dataset.busy; if (box.dataset.key !== key) return;
   if ($("#chPhoto") !== box) return;
-  box.innerHTML = url ? `<img src="${url}" alt="Foto de ${esc(key)}">` : `<div class="nophoto">🖼 Sem foto para ${esc(Books.name(S.view.book))} ${key.split(".")[1]}<br><span class="small">Importe as fotos em Ajustes → Fotos dos capítulos</span></div>`;
+  box.innerHTML = url ? `<img src="${url}" alt="Foto de ${esc(key)}"><button class="phedit" onclick="editPhoto('${key}')" aria-label="Pintar a foto">✏️</button>` : `<div class="nophoto">🖼 Sem foto para ${esc(Books.name(S.view.book))} ${key.split(".")[1]}<br><span class="small">Importe as fotos em Ajustes → Fotos dos capítulos</span></div>`;
 }
 
 
