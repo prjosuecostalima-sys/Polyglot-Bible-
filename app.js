@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 3.1";
+const VERSION = "web 3.2";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -259,6 +259,75 @@ function showProgress(title, done, total) {
   sh.innerHTML = `<div class="panel"><h2>${esc(title)}</h2><div class="bar"><div style="width:${total ? Math.round(100 * done / total) : 0}%"></div></div><div class="muted">${done} de ${total}. Deixe a tela aberta.</div></div>`;
 }
 function hideProgress() { $("#sheet").hidden = true; $("#sheet").innerHTML = ""; }
+
+
+// ---------- Fotos dos capítulos (memorização) ----------
+// Guardadas no mesmo armazenamento dos áudios (blobs, chave "photo:GEN.1"); a lista fica em kv "photos".
+S.photos = new Set(); S.photoUrls = {};
+const IMG_RE = /\.(jpe?g|png|heic|heif|webp|gif)$/i;
+function photoRef(path) {
+  const q = path.replace(IMG_RE, ""), parts = q.split("/"), name = parts[parts.length - 1].trim();
+  let r = Ref.parse(name) || Ref.fromPath(q + ".mp3");
+  if (r && r.book && r.chapter) return r.book + "." + r.chapter;
+  const n = name.match(/^0*(\d{1,4})$/);
+  if (n) {
+    for (let i = parts.length - 2; i >= 0; i--) { const f = Ref.parse(parts[i]) || (Books.code && Books.code(parts[i]) ? { book: Books.code(parts[i]) } : null); if (f && f.book) return f.book + "." + +n[1]; }
+    const order = Object.keys((S.index.eng_bsb || {}).chapters || {}); const k = +n[1];
+    if (k >= 1 && k <= order.length) return order[k - 1]; // número corrido 1–1189
+  }
+  return null;
+}
+async function shrinkImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("imagem ilegível")); i.src = url; });
+    const max = 1400, s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(res => c.toBlob(b => res(b || file), "image/jpeg", 0.85));
+  } finally { URL.revokeObjectURL(url); }
+}
+async function importPhotos(fileList) {
+  const items = [];
+  for (const f of fileList) {
+    if (/\.zip$/i.test(f.name)) {
+      showProgress("Abrindo " + f.name, 0, 1);
+      try { for (const en of await Zip.list(f)) if (!en.name.endsWith("/") && !skipName(en.name) && IMG_RE.test(en.name)) items.push({ path: en.name, file: async () => new File([await Zip.read(f, en)], en.name.split("/").pop()) }); }
+      catch (e) { toast("Não consegui abrir " + f.name + ": " + e.message, 6000); }
+    } else if (IMG_RE.test(f.name)) items.push({ path: f.webkitRelativePath || f.name, file: async () => f });
+  }
+  if (!items.length) { hideProgress(); toast("Nenhuma foto encontrada."); return; }
+  let ok = 0; const bad = [];
+  for (let i = 0; i < items.length; i++) {
+    const key = photoRef(items[i].path);
+    if (!key) { bad.push(items[i].path.split("/").pop()); continue; }
+    try {
+      const blob = await shrinkImage(await items[i].file());
+      await DB.put("blobs", blob, "photo:" + key);
+      if (S.photoUrls[key]) { URL.revokeObjectURL(S.photoUrls[key]); delete S.photoUrls[key]; }
+      S.photos.add(key); ok++;
+    } catch (e) { bad.push(items[i].path.split("/").pop() + " (" + e.message + ")"); }
+    if (i % 3 === 0) showProgress("Importando fotos…", i + 1, items.length);
+  }
+  try { await DB.kvSet("photos", [...S.photos]); } catch (e) {}
+  hideProgress(); render();
+  toast(`🖼 ${ok} fotos importadas` + (bad.length ? ` · ${bad.length} sem capítulo reconhecido (ex.: ${bad.slice(0, 3).join(", ")})` : ""), 9000);
+}
+async function photoUrl(key) {
+  if (!S.photos.has(key)) return null;
+  if (S.photoUrls[key]) return S.photoUrls[key];
+  const b = await DB.get("blobs", "photo:" + key); if (!b) return null;
+  return S.photoUrls[key] = URL.createObjectURL(b);
+}
+async function showChapterPhoto() {
+  const box = $("#chPhoto"); if (!box || !S.view) return;
+  const key = S.view.book + "." + S.view.chapter;
+  if (box.dataset.key === key && box.querySelector("img")) return;
+  box.dataset.key = key;
+  const url = await photoUrl(key).catch(() => null);
+  if ($("#chPhoto") !== box) return;
+  box.innerHTML = url ? `<img src="${url}" alt="Foto de ${esc(key)}">` : `<div class="nophoto">🖼 Sem foto para ${esc(Books.name(S.view.book))} ${S.view.chapter}<br><span class="small">Importe as fotos em Ajustes → Fotos dos capítulos</span></div>`;
+}
 
 // ---------- Tempos dos versículos (áudio por capítulo) ----------
 // Ajuste aprendido com as marcações do usuário, por idioma: mediana de (marca − tempo achado pelo app)
@@ -718,9 +787,9 @@ function renderStudy(v) {
           ${ctx.page ? `<span class="muted small">p. ${ctx.page}</span>` : ""}${ctx.link ? `<a href="${esc(ctx.link)}" target="_blank" rel="noopener">📖 Abrir no Logos</a>` : ""}
           <span class="grow"></span><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${Math.max(0, P.playlist.index - 1)})">◀︎ item</button><button class="ghost" onclick="playPlaylistItem('${ctx.pl.id}', ${P.playlist.index + 1})">item ▶︎</button></div>
       </div>` : ""}
-    <div class="vstrip" id="vstrip">${(vv ? vv.map(x => x[0]) : versesAvailable()).map(n => `<button data-vs="${n}" class="${p && n === P.verse ? "on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}${a && a.kind === "verses" && !a.verses.some(x => x[0] === n) ? " noaud" : ""}">${n}</button>`).join("")}</div>
+    <div class="chphoto" id="chPhoto"></div>
     <div class="nowtext ${cls}" id="nowText">${nowVersesHtml() || `<div class="muted">Escolha um versículo acima (${mode === "chapter" ? "toca o capítulo a partir dele" : mode === "verse" ? "repete o versículo" : "toque no primeiro e no último"}).</div>`}</div>
-    <div class="status" id="status">${esc(statusLine(p))}</div>
+    <div class="status" id="status" hidden>${esc(statusLine(p))}</div>
     ${syncNote}
     <div id="ctl"></div>
     <div class="row" style="gap:6px;margin-top:10px">
@@ -746,8 +815,7 @@ function renderStudy(v) {
   v.querySelectorAll("[data-m]").forEach(b => b.onclick = () => setMode(b.dataset.m));
   $("#repSel").onchange = e => { S.settings.repeats = +e.target.value; P.repeatCount = 0; saveSettings(); updateStatus(); renderCar(); };
   v.querySelectorAll(".v").forEach(el => el.onclick = () => tapVerse(+el.dataset.v));
-  v.querySelectorAll("[data-vs]").forEach(b => b.onclick = () => tapVerse(+b.dataset.vs));
-  const cur = v.querySelector("#vstrip .on"); if (cur) cur.scrollIntoView({ inline: "center", block: "nearest" });
+  showChapterPhoto();
   renderControls();
   // mini player na aba Estudo só aparece quando os controles saem da tela
   if (window.IntersectionObserver) {
@@ -769,7 +837,7 @@ function renderControls() {
   if (!c) { renderMini(); renderCar(); return; }
   const playing = !audio.paused || !!P.gapTimer;
   c.innerHTML = `
-    <input type="range" class="progress" id="prog" min="0" max="${audio.duration || 0}" step="0.1" value="${audio.currentTime || 0}">
+    ${S.tab === "study" ? "" : `<input type="range" class="progress" id="prog" min="0" max="${audio.duration || 0}" step="0.1" value="${audio.currentTime || 0}">`}
     <div class="row muted small"><span id="tcur">${fmt(audio.currentTime)}</span><span class="grow"></span><span>${fmt(audio.duration)}</span></div>
     <div class="controls">
       <button onclick="stepChapter(-1)" aria-label="Capítulo anterior">⏮</button><button onclick="stepVerse(-1)" aria-label="Versículo anterior">◀︎</button>
@@ -780,7 +848,7 @@ function renderControls() {
       <select id="oSpeed">${[0.6, 0.75, 0.85, 1, 1.15, 1.25, 1.5].map(v => `<option value="${v}"${v === S.settings.speed ? " selected" : ""}>⏩ ${v}×</option>`).join("")}</select>
       <select id="oGap">${[0, 1, 2, 3, 5].map(v => `<option value="${v}"${v === S.settings.gap ? " selected" : ""}>⏸ pausa ${v}s</option>`).join("")}</select>
     </div>`;
-  $("#prog").oninput = e => seekTo(+e.target.value);
+  if ($("#prog")) $("#prog").oninput = e => seekTo(+e.target.value);
   $("#oSpeed").onchange = e => { S.settings.speed = +e.target.value; audio.playbackRate = S.settings.speed; saveSettings(); };
   $("#oGap").onchange = e => { S.settings.gap = +e.target.value; saveSettings(); };
   renderMini(); renderCar();
@@ -1043,6 +1111,8 @@ async function renderSettings(v) {
     <div class="muted small" id="sStore"></div>
   </div>
   <div class="card"><h2>Armazenamento</h2><div class="muted small" id="storInfo">Verificando…</div><button id="storTest" style="margin-top:8px">🩺 Testar armazenamento</button><div class="small" id="storTestOut"></div></div>
+  <div class="card"><h2>Fotos dos capítulos</h2><p class="muted small">Uma foto por capítulo (memorização). Nomes como "Gênesis 1.jpg", "Gn 01.jpg", "1 Samuel/3.jpg" ou número corrido "0001.jpg"–"1189.jpg". Pode escolher várias fotos ou um .zip. ${S.photos.size} fotos no app.</p>
+    <button id="sPhotos">🖼 Importar fotos</button></div>
   <div class="card"><h2>Backup</h2><p class="muted small">Playlists, marcações e ajustes (sem os áudios).</p>
     <div class="row"><button class="grow" id="sExport">Exportar</button><button class="grow" id="sImport">Restaurar</button></div></div>
   <p class="muted small" style="text-align:center">Polyglot Bible Studio · ${VERSION}</p>`;
@@ -1078,6 +1148,7 @@ async function renderSettings(v) {
   $("#sImpText").onclick = () => $("#pickText").click();
   $("#sExport").onclick = exportBackup;
   $("#sImport").onclick = () => $("#pickBackup").click();
+  $("#sPhotos").onclick = () => $("#pickPhotos").click();
   try { const e = await navigator.storage.estimate(); const el = $("#sStore"); if (el) el.textContent = `Espaço usado: ${(e.usage / 1e9).toFixed(2)} GB de ${(e.quota / 1e9).toFixed(0)} GB disponíveis para o app.`; } catch (e) {}
 }
 
@@ -1163,6 +1234,7 @@ async function boot() {
   $("#pickFolder").onchange = e => { importFiles(e.target.files, S.importLang || S.settings.lang); e.target.value = ""; };
   $("#pickText").onchange = e => { if (e.target.files[0]) importText(e.target.files[0]); e.target.value = ""; };
   $("#pickPlaylists").onchange = e => { const f = e.target.files[0]; if (f) { toast("Lendo " + f.name + "…", 3000); importPlaylists(f); } e.target.value = ""; };
+  $("#pickPhotos").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) importPhotos(fs); };
   $("#pickBackup").onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; };
   $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet" && !$("#sheet .bar")) hideProgress(); });
   // os textos não dependem do armazenamento: carregam em paralelo, mesmo se o IndexedDB travar
@@ -1173,6 +1245,7 @@ async function boot() {
     if (settings) S.settings = { ...S.settings, ...settings };
     S.playlists = playlists || []; S.marks = marks || []; if (Array.isArray(S.marks)) S.marks = {};
     S.tracks = tracks || [];
+    try { S.photos = new Set((await DB.kvGet("photos")) || []); } catch (e) {}
     // os nomes são relidos a cada abertura: melhorias do leitor valem para áudios já importados
     for (const t of S.tracks) t.ref = Ref.fromPath(t.path || t.name);
     await loadUserEditions();
