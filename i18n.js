@@ -200,7 +200,7 @@
     if (T[t]) return s.replace(t, T[t]);
     const mt = t.match(/^(.+?) (\(.+\))$/); if (mt && T[mt[1]]) return s.replace(t, T[mt[1]] + " " + tr(mt[2]));
     let out = s.replace(partRe, (m, a, k) => a + D[k]);
-    out = out.replace(/\b(\d+) de (\d+)\b/g, "$1 of $2").replace(/(^|\s)de (?=[\d.]+ ?GB)/g, "$1of ").replace(/\.json e /g, ".json and ").replace(/\b(versículos|verses) (\d+) a (\d+)/g, "verses $2 to $3").replace(/(^|\s)em (?=(Greek|Hebrew|Latin|German|French|Spanish|English)\b)/g, "$1in ");
+    out = out.replace(/ em (\d+) s\b/g, " in $1 s").replace(/\b(\d+) de (\d+)\b/g, "$1 of $2").replace(/(^|\s)de (?=[\d.]+ ?GB)/g, "$1of ").replace(/\.json e /g, ".json and ").replace(/\b(versículos|verses) (\d+) a (\d+)/g, "verses $2 to $3").replace(/(^|\s)em (?=(Greek|Hebrew|Latin|German|French|Spanish|English)\b)/g, "$1in ");
     if (Object.keys(ABPT).length) out = out.replace(abRe, (m, a, k) => a + ABPT[k]);
     return out;
   };
