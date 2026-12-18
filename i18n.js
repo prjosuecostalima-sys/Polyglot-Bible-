@@ -182,6 +182,13 @@
     "Septuaginta (Rahlfs)": "Septuagint (Rahlfs)", "Foto de": "Photo of", "Apagar as": "Delete the",
     "Português": "Português",
     "e": "and",
+    "Tipo": "Type", "arquivos do app ✅": "app files ✅", "banco do Safari (antigo)": "Safari database (old)",
+    "Armazenamento novo: trouxe": "New storage: brought", "textos e": "texts and", "fotos do antigo. Reabrindo…": "photos from the old one. Reopening…",
+    "Copiando dados antigos…": "Copying old data…", "Copiando fotos…": "Copying photos…",
+    "Um armazenamento novo funciona: o problema é só o atual": "A new storage works: the problem is only the current one",
+    "Nem um armazenamento novo responde: o armazenamento do iPhone está travado.": "Not even a new storage responds: the iPhone storage is stuck.",
+    "Testando um armazenamento novo…": "Testing a new storage…",
+    "os arquivos do app não responderam em": "the app files did not respond in",
   };
   const book = (typeof BOOK_ROWS !== "undefined" ? BOOK_ROWS : []);
   for (const [, pt, en] of book) if (pt && en && pt !== en) D[pt] = en;

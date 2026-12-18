@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 4.9";
+const VERSION = "web 5.0";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1279,6 +1279,7 @@ async function storageInfo() {
   const show = (used, quota, pers) => {
     el.innerHTML = `Aberto pelo: <b>${standalone ? "ícone da Tela de Início ✅" : "Safari ⚠️ (dados separados dos do ícone)"}</b><br>
     Endereço: ${esc(location.host + location.pathname)}<br>
+    Tipo: <b>${DB.kind === "opfs" ? "arquivos do app ✅" : "banco do Safari (antigo)"}</b><br>
     Usado: <b>${used}</b>${quota ? " de " + quota : ""} · Protegido contra limpeza: <b>${pers}</b><br>
     Áudios: ${Object.entries(by).map(([l, n]) => `${esc(LANG[l] ? LANG[l].pt : l)} ${n}`).join(" · ") || "nenhum"} · Playlists: ${S.playlists.length}`;
   };
@@ -1340,10 +1341,10 @@ async function renderSettings(v) {
       await DB.put("kv", b, "_testblob"); await DB.del("kv", "_testblob");
       o.textContent += " · gravar 2 MB: OK (" + Math.round(performance.now() - t1) + " ms)";
     } catch (e) {
-      o.innerHTML = "❌ Falhou depois de " + ms() + ": " + esc(e.message) + "<br>Testando um banco novo…";
-      try { await DB.probe(); o.innerHTML += `<br>✅ Um banco novo funciona: o problema é só o banco antigo (${esc(DB.name())}).<br><button id="storNew" class="primary" style="margin-top:6px">Começar com armazenamento novo</button><br><span class="muted">Os áudios e playlists do banco antigo não aparecem mais (hoje já não aparecem). Depois reimporte os zips e as playlists.</span>`;
+      o.innerHTML = "❌ Falhou depois de " + ms() + ": " + esc(e.message) + "<br>Testando um armazenamento novo…";
+      try { await DB.probe(); o.innerHTML += `<br>✅ Um armazenamento novo funciona: o problema é só o atual (${esc(DB.name())}).<br><button id="storNew" class="primary" style="margin-top:6px">Começar com armazenamento novo</button><br><span class="muted">Os áudios e playlists do banco antigo não aparecem mais (hoje já não aparecem). Depois reimporte os zips e as playlists.</span>`;
         $("#storNew").onclick = () => { DB.switchToNew(); toast("Pronto. Reabrindo…", 2000); setTimeout(() => location.reload(), 800); };
-      } catch (e2) { o.innerHTML += "<br>❌ Nem um banco novo responde: o armazenamento do Safari está travado. Reinicie o iPhone. Se continuar, apague o ícone do app da Tela de Início e adicione de novo pelo Safari."; }
+      } catch (e2) { o.innerHTML += "<br>❌ Nem um armazenamento novo responde: o armazenamento do iPhone está travado. Reinicie o iPhone. Se continuar, apague o ícone do app da Tela de Início e adicione de novo pelo Safari."; }
     }
   };
   $("#sSize").oninput = e => { st.textSize = +e.target.value; saveSettings(); e.target.previousElementSibling.textContent = `Tamanho do texto: ${st.textSize}px`; };
@@ -1478,6 +1479,13 @@ async function boot() {
   setTab("study");
   await idxP; render();
   loadBuiltinPlaylists();
+  // web 5.0: traz playlists, estrelas, ajustes, textos e fotos do armazenamento antigo (uma vez)
+  if (DB.migrateFromIDB) DB.migrateFromIDB().then(n => {
+    if (!n || n.pending) return;
+    const tot = n.kv + n.playlists + n.editions + n.photos; if (!tot) return;
+    toast(`Armazenamento novo: trouxe ${n.playlists} playlists, ${n.editions} textos e ${n.photos} fotos do antigo. Reabrindo…`, 4000);
+    setTimeout(() => { if (audio.paused) location.reload(); }, 3500);
+  }).catch(() => {});
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
     let reloaded = false;
