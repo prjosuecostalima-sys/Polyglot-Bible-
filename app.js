@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.2";
+const VERSION = "web 6.3";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -544,7 +544,7 @@ function rareGroups(edId, toks, sg, key, n) {
   const cols = RAINBOW === RAINBOW_LIGHT ? RARE_COLORS_LIGHT : RARE_COLORS_DARK;
   return new Map(pick.sort((x, y) => x - y).map((g, k) => [g, cols[k]]));
 }
-const colorMode = () => S.settings.colors === false ? "none" : S.settings.colorMode || "rare";
+const colorMode = () => S.settings.colors === false ? "none" : S.settings.colorMode || "all";
 
 // Uma cor diferente para cada palavra do verso (até 44 no verso mais longo), sem repetir.
 // Até 7 palavras: o arco-íris de sempre. Acima disso: tons espalhados pelo círculo de cores
