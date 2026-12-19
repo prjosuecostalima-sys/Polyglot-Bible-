@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.3";
+const VERSION = "web 6.4";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1114,7 +1114,7 @@ function renderStudy(v) {
   </div>
   <div class="card now">
     <div class="row"><div class="grow"><div class="nowref" id="nowRef">${esc(nowRefText())} <button class="starbtn" id="nowStar" onclick="toggleFav('${lang}','${book}',${chapter},P.verse||1)">${isFav(lang, book, chapter, P.verse || 1) ? "★" : "☆"}</button></div>${p && !p.whole && p.end !== p.start ? `<div class="muted small">trecho ${p.start}–${p.end}</div>` : ""}</div>
-      <div style="text-align:right"><div class="muted">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</div><button class="ghost" onclick="setTab('chapters')">Trocar</button></div></div>
+      <div style="text-align:right"><div class="muted">${esc(Books.name(book))} · ${esc(LANG[lang].pt)}</div><button class="ghost" onclick="setTab('chapters')">Trocar</button>${readBtn(lang, book, chapter)}</div></div>
     ${ctx ? `<div class="why${ctx.it.flag === "disputed" ? " disputed" : ""}">
         <div class="whysub">${esc(ctx.sub)} · ${S.settings.shuffle && S.shuf && S.shuf.id === ctx.pl.id ? "🔀 " + (S.shuf.order.indexOf(P.playlist.index) + 1) : P.playlist.index + 1} de ${ctx.pl.items.length}</div>
         <div class="whymain">${esc(ctx.reason).replace(/[\u0590-\u05FF][\u0590-\u05FF־]*/g, m => `<bdi dir="rtl">${m}</bdi>`)}</div>
@@ -1211,7 +1211,7 @@ function renderReading(v, lang, book, chapter) {
   <div class="readtop">
     <div class="chphoto" id="chPhoto"></div>
     <div class="row" style="align-items:center"><div class="grow"><div class="readref">${esc(Books.name(book))} ${chapter}</div><div class="muted small">${esc(LANG[lang].pt)} · ${esc(ed ? ed.name : "sem texto")}${tr && T ? " → " + esc(tr.id === "eng_brenton" ? "Brenton" : tr.id === "por_nvi" ? "NVI" : "BSB") : ""}</div></div>
-      <button class="ghost" onclick="setTab('chapters')">Trocar</button></div>
+      <div style="text-align:right"><button class="ghost" onclick="setTab('chapters')">Trocar</button>${readBtn(lang, book, chapter)}</div></div>
     ${a ? (p ? `<div id="ctl"></div>` : `<button class="primary" style="width:100%;margin-top:8px" onclick="openPassage('${lang}','${book}',${chapter},null,null,{autoplay:true})">▶︎ Ouvir ${esc(Books.name(book))} ${chapter}</button>`) : `<div class="muted small" style="margin-top:6px">⚠️ sem áudio deste capítulo em ${esc(LANG[lang].pt)}</div>`}
   </div>
   <div style="margin-top:10px">${langChips(lang)}</div>
@@ -1313,6 +1313,8 @@ function renderChapters(v) {
     <input type="search" id="cSearch" placeholder="Buscar: Jo 3, Gn 1:26, Salmos…" value="${esc(S.filter)}" style="margin-top:8px">
     <div class="row" style="margin-top:8px"><button class="grow" id="impFolder">📁 Importar pasta</button><button class="grow" id="impFiles">🎵 Arquivos ou .zip</button></div>
     <div class="muted small" style="margin-top:6px">${nAudio} áudios em ${LANG[lang].pt}. Os áudios ficam guardados no iPhone.</div>
+    ${(() => { const m = S.readCh[lang] || {}, scope = S.settings.book ? all.filter(x => x.book === S.settings.book) : all, n = scope.filter(x => m[x.key]).length;
+      return `<div class="readprog"><div class="row small"><span>✅ <b>${n}</b> de ${scope.length} capítulos lidos${S.settings.book ? " em " + esc(Books.name(S.settings.book)) : ""} (${LANG[lang].pt})</span><span class="grow"></span><span>${scope.length ? Math.round(100 * n / scope.length) : 0}%</span></div><div class="bar"><i style="width:${scope.length ? 100 * n / scope.length : 0}%"></i></div></div>`; })()}
   </div>
   ${unknown.length ? `<div class="card"><h2>⚠️ ${unknown.length} arquivos sem referência</h2>
     <p class="muted small">O app não achou livro/capítulo no nome. Se forem áudios sem uso, apague todos; se não, corrija um por um.</p>
@@ -1323,7 +1325,8 @@ function renderChapters(v) {
   <div class="card"><ul class="list">${list.slice(0, 400).map(x => {
     const a = chapterAudio(lang, x.key), r = difficultyRank(lang, x.key);
     const playingNow = P.passage && P.passage.lang === lang && P.passage.book === x.book && P.passage.chapter === x.chapter;
-    return `<li data-k="${x.key}"><div class="t"><b>${esc(Books.name(x.book))} ${x.chapter}</b>${playingNow ? " 🔊" : ""}</div>${r ? `<span class="tag rank">#${r}</span>` : ""}${a ? `<span class="tag audio">${a.kind === "verses" ? "vers." : "cap."}</span>` : ""}</li>`;
+    const rd = isRead(lang, x.key);
+    return `<li data-k="${x.key}"${rd ? ' class="done"' : ""}><div class="t"><b>${esc(Books.name(x.book))} ${x.chapter}</b>${playingNow ? " 🔊" : ""}</div>${r ? `<span class="tag rank">#${r}</span>` : ""}${a ? `<span class="tag audio">${a.kind === "verses" ? "vers." : "cap."}</span>` : ""}<button class="readck" data-rd="${x.key}" aria-label="Marcar como lido">${rd ? "✅" : "◻︎"}</button></li>`;
   }).join("")}${list.length > 400 ? `<li class="muted">… mais ${list.length - 400}. Use a busca ou escolha um livro.</li>` : ""}</ul></div>`;
   bindLangChips(v, l => { S.settings.lang = l; S.settings.book = ""; if (S.view) S.view.lang = l; saveSettings(); render(); });
   $("#cOrder").onchange = e => { S.settings.order = e.target.value; saveSettings(); render(); };
@@ -1332,6 +1335,7 @@ function renderChapters(v) {
   s.onkeydown = e => { if (e.key === "Enter" && parsed) { setTab("study"); openPassage(lang, parsed.book, parsed.chapter, parsed.verse, parsed.end || parsed.verse, { autoplay: true }); } };
   $("#impFolder").onclick = () => { S.importLang = lang; $("#pickFolder").click(); };
   $("#impFiles").onclick = () => { S.importLang = lang; $("#pickFiles").click(); };
+  v.querySelectorAll("[data-rd]").forEach(b => b.onclick = e => { e.stopPropagation(); toggleRead(lang, b.dataset.rd); });
   v.querySelectorAll("[data-k]").forEach(li => li.onclick = () => { const [b, c] = li.dataset.k.split("."); S.view = { lang, book: b, chapter: +c }; S.rangeStart = null; setTab("study"); });
   const rmU = $("#rmUnknown");
   if (rmU) rmU.onclick = async () => {
@@ -1601,8 +1605,21 @@ async function loadUserEditions() {
   S.userEditions = all.map(e => ({ id: e.id, lang: e.lang, name: e.name, t: e.t || undefined, index: e.index, user: true }));
 }
 
+// ---------- Capítulos lidos ✅ (por língua) ----------
+S.readCh = {};
+const isRead = (lang, key) => !!(S.readCh[lang] && S.readCh[lang][key]);
+async function toggleRead(lang, key) {
+  const m = S.readCh[lang] = S.readCh[lang] || {};
+  if (m[key]) delete m[key]; else m[key] = Date.now();
+  try { await DB.kvSet("readCh", S.readCh); } catch (e) { toast("Não consegui salvar a marca de lido."); }
+  render();
+}
+function readBtn(lang, book, chapter) {
+  const k = book + "." + chapter, on = isRead(lang, k);
+  return `<button class="ghost readbtn${on ? " on" : ""}" onclick="toggleRead('${lang}','${k}')">${on ? "✅ Lido" : "◻︎ Marcar lido"}</button>`;
+}
 async function exportBackup() {
-  const data = { version: 1, created: new Date().toISOString(), settings: S.settings, playlists: S.playlists, marks: S.marks,
+  const data = { version: 1, created: new Date().toISOString(), settings: S.settings, playlists: S.playlists, marks: S.marks, readCh: S.readCh,
     manual: S.tracks.filter(t => t.manual).map(t => ({ name: t.name, size: t.size, lang: t.lang, manual: t.manual })) };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
   const file = new File([blob], "polyglot-backup.json", { type: "application/json" });
@@ -1615,6 +1632,7 @@ async function importBackup(file) {
     if (d.settings) S.settings = { ...S.settings, ...d.settings };
     if (d.playlists) S.playlists = d.playlists;
     if (d.marks) S.marks = d.marks;
+    if (d.readCh) { for (const [l, m] of Object.entries(d.readCh)) S.readCh[l] = { ...(S.readCh[l] || {}), ...m }; await DB.kvSet("readCh", S.readCh); }
     for (const m of d.manual || []) { const t = S.tracks.find(x => x.name === m.name && x.size === m.size && x.lang === m.lang); if (t) { t.manual = m.manual; await DB.put("tracks", t); } }
     await saveSettings(); await savePlaylists(); await saveMarks(); buildLib(); toast("Backup restaurado."); render();
   } catch (e) { toast("Arquivo de backup inválido."); }
@@ -1667,6 +1685,7 @@ async function boot() {
     S.playlists = playlists || []; S.marks = marks || []; if (Array.isArray(S.marks)) S.marks = {};
     S.tracks = tracks || [];
     try { S.photos = new Set((await DB.kvGet("photos")) || []); } catch (e) {}
+    try { S.readCh = (await DB.kvGet("readCh")) || {}; } catch (e) {}
     // os nomes são relidos a cada abertura: melhorias do leitor valem para áudios já importados
     for (const t of S.tracks) t.ref = Ref.fromPath(t.path || t.name);
     await loadUserEditions();

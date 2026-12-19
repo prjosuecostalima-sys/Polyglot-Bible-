@@ -182,6 +182,7 @@
     "Septuaginta (Rahlfs)": "Septuagint (Rahlfs)", "Foto de": "Photo of", "Apagar as": "Delete the",
     "Português": "Português",
     "e": "and",
+    "✅ Lido": "✅ Read", "◻︎ Marcar lido": "◻︎ Mark read", "capítulos lidos": "chapters read", "Não consegui salvar a marca de lido.": "Could not save the read mark.",
     "Cores palavra ↔ tradução": "Word ↔ translation colors", "só as 3 mais raras do verso": "only the 3 rarest in the verse", "todas as palavras": "all words", "nenhuma": "none",
     "Cancelar": "Cancel", "Salvar": "Save", "Pincel:": "Brush:", "fino": "thin", "médio": "medium", "grosso": "thick", "Restaurar original": "Restore original",
     "Sair sem salvar a pintura?": "Leave without saving the painting?", "Foto salva com a pintura.": "Photo saved with the painting.",

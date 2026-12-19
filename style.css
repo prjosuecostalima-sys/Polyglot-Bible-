@@ -226,3 +226,12 @@ html[data-theme="light"] .chphoto img { background: #e9e6de; }
 .pheditor .phbar button.on { background: var(--accent); color: #fff; }
 .pheditor .phwrap { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .pheditor canvas { max-width: 100%; max-height: 100%; touch-action: none; }
+
+/* Capítulos lidos */
+.readck { background: none; border: 0; font-size: 20px; padding: 4px 6px; margin-left: 4px; min-width: 36px; }
+ul.list li.done b { opacity: .75; }
+.readbtn { display: block; margin-left: auto; margin-top: 4px; font-size: 14px; }
+.readbtn.on { color: var(--green); }
+.readprog { margin-top: 10px; }
+.readprog .bar { height: 6px; border-radius: 3px; background: var(--card2); margin-top: 4px; overflow: hidden; }
+.readprog .bar i { display: block; height: 100%; background: var(--green); }
