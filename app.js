@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.5";
+const VERSION = "web 6.6";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -79,9 +79,9 @@ async function loadEdition(id) {
     const u = S.userEditions.find(e => e.id === id);
     if (u) chapters = (await DB.get("editions", id))?.chapters || {};
     else { const r = await fetch("texts/" + id + ".json"); chapters = (await r.json()).chapters; }
-    S.texts[id] = chapters; delete S.loadingTexts[id];
+    S.texts[id] = chapters;
     return chapters;
-  })();
+  })().finally(() => { delete S.loadingTexts[id]; });
   return S.loadingTexts[id];
 }
 function chapterMax(ed, key) {
@@ -1518,6 +1518,7 @@ async function renderSettings(v) {
     <button id="sImpText">📄 Importar texto (JSON ou TXT)</button>
     <ul class="list">${S.userEditions.map(e => `<li><div class="t">${esc(e.name)}<div class="sub">${esc(LANG[e.lang]?.pt)} · importado</div></div><button class="ghost" data-rmed="${e.id}" style="color:var(--red)">Apagar</button></li>`).join("")}</ul>
   </div>
+  <div class="card"><h2>Uso sem internet</h2><p class="muted small">Baixe todos os textos disponíveis, alinhamentos e playlists de estudo. Os áudios que você importou ou baixou ficam no aparelho.</p><div id="pgOfflineStatus" role="status" aria-live="polite">Verificando…</div><div class="row" style="margin-top:8px"><button id="pgOfflineDownload" class="primary grow">Baixar conteúdo offline</button><button id="pgOfflineStop" hidden>Parar</button></div><p class="muted small">Use Wi-Fi e mantenha o app aberto. Para o vocabulário, instale as vozes dos idiomas no sistema.</p></div>
   <div class="card"><h2>Áudios no iPhone</h2>
     <ul class="list">${activeLangs().map(l => {
       const cols = collectionsFor(l.id);
@@ -1539,6 +1540,7 @@ async function renderSettings(v) {
   <div style="text-align:right"><button class="ghost" id="paoSettings" title="Memorização pessoal" aria-label="Memorização pessoal">◈</button></div><div id="paoOptions" class="card" hidden><h2>Memorização pessoal</h2><label class="row"><input type="checkbox" id="paoEnabled"${st.paoEnabled ? " checked" : ""}> Mostrar imagens de cada número de versículo</label><p class="muted small">As imagens ficam só neste aparelho. ${S.paoNumbers.size} números importados. Use fotos numeradas (1.jpg, 2.jpg…) ou um ZIP; para uma folha em grade, ajuste as linhas e colunas.</p><div class="row"><button class="grow" id="paoImport">Fotos ou ZIP</button><button class="grow" id="paoGrid">Folha de imagens</button></div><input id="paoFiles" type="file" multiple accept="image/*,.zip" hidden><input id="paoSheetFile" type="file" accept="image/*" hidden></div>
   <p class="muted small" style="text-align:center">Polyglot Bible Studio · ${VERSION}</p>`;
   storageInfo();
+  PGOffline.bind();
   $("#storTest").onclick = async () => {
     const o = $("#storTestOut"), t0 = performance.now(), ms = () => Math.round(performance.now() - t0) + " ms";
     o.textContent = "Testando…";
@@ -1701,8 +1703,8 @@ function vocabSpeak(items, loop = false) {
     if (i >= items.length) { if (loop) i = 0; else { toast("Fim do vocabulário."); return; } }
     const it = items[i], text = phase === 2 ? (BOOK_INFO[it.book]?.en || it.book) + " chapter " + it.chapter + ", verse " + it.start : phase === 1 ? (it.translation || "") : it.word, locale = phase ? "en-US" : vocabLocale[it.lang];
     if (!text) { speakItem(phase === 2 ? i + 1 : i, phase === 2 ? 0 : phase + 1); return; }
-    const voices = syn.getVoices(), voice = voices.find(v => v.lang.toLowerCase().replace("_","-") === locale.toLowerCase()) || voices.find(v => v.lang.toLowerCase().split(/[-_]/)[0] === locale.toLowerCase().split("-")[0]);
-    if (!voice && voices.length) { stopVocab(); toast("Voz não instalada para " + locale + ". Confira os ajustes de voz do aparelho.", 5000); return; }
+    const available = syn.getVoices(), voices = navigator.onLine ? available : available.filter(v => v.localService), voice = voices.find(v => v.lang.toLowerCase().replace("_","-") === locale.toLowerCase()) || voices.find(v => v.lang.toLowerCase().split(/[-_]/)[0] === locale.toLowerCase().split("-")[0]);
+    if (!voice && (available.length || !navigator.onLine)) { stopVocab(); toast("Voz não instalada para " + locale + ". Confira os ajustes de voz do aparelho.", 5000); return; }
     const u = new SpeechSynthesisUtterance(text); u.lang = locale; u.rate = phase ? 0.9 : 0.75;
     if (voice) u.voice = voice;
     u.onend = () => { if (token === vocabSpeaking) speakItem(phase === 2 ? i + 1 : i, phase === 2 ? 0 : phase + 1); };

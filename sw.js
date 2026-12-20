@@ -1,26 +1,35 @@
-// Funciona sem internet: o app (HTML/JS/CSS) vem da rede quando possível, senão do cache;
-// os textos bíblicos ficam no cache depois da primeira leitura.
-const SHELL = "pg-shell-v9", TEXTS = "pg-texts-v2"; // v2: texto hebraico corrigido
-const FILES = ["./", "index.html", "app.js", "books.js", "i18n.js", "db.js", "opfs-worker.js", "align.js", "zip.js", "style.css", "manifest.webmanifest",
-  "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "texts/index.json", "texts/difficulty.json", "texts/verse_times_auto.json"];
-
-self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())); });
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== SHELL && k !== TEXTS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
+// Service worker restrito ao escopo deste app. Não remove dados de outros PWAs.
+const SHELL = "pg-shell-v10", DATA = "pg-offline-cfb1d4d52a", LEGACY = "pg-texts-v2";
+const FILES = ["./","index.html","app.js","books.js","i18n.js","db.js","opfs-worker.js","align.js","zip.js","offline.js","offline-manifest.json","style.css","manifest.webmanifest","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","texts/index.json","texts/difficulty.json","texts/verse_times_auto.json","playlists/index.json"];
+const root = new URL(self.registration.scope);
+self.addEventListener("install", e => e.waitUntil((async () => {
+  const c = await caches.open(SHELL);
+  await c.addAll(FILES.map(f => new Request(f,{cache:"reload"})));
+  await self.skipWaiting();
+})()));
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  // mantém os textos antigos para fallback; nunca toca em caches de áudio ou de outros apps.
+  await self.clients.claim();
+})()));
 self.addEventListener("fetch", e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  const isText = /\/texts\/[a-z]{3}_[a-z0-9]+\.json$/.test(url.pathname);
-  if (isText) {
-    e.respondWith(caches.open(TEXTS).then(async c => {
-      const hit = await c.match(e.request); if (hit) return hit;
-      const r = await fetch(e.request, { cache: "no-cache" }); if (r.ok) c.put(e.request, r.clone()); return r;
-    }));
-    return;
-  }
-  e.respondWith(fetch(e.request, { cache: "no-cache" }).then(r => {
-    if (r.ok) { const copy = r.clone(); caches.open(SHELL).then(c => c.put(e.request, copy)); }
-    return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  const q = e.request, u = new URL(q.url);
+  if(q.method!=="GET" || u.origin!==root.origin || !u.pathname.startsWith(root.pathname) || q.headers.get("X-Offline-Download")) return;
+  const path = u.pathname.slice(root.pathname.length);
+  const data = /^(texts|playlists)\//.test(path);
+  e.respondWith((async()=>{
+    const shell = await caches.open(SHELL);
+    if(q.mode==="navigate"){
+      try { const r=await fetch(q,{cache:"no-cache"}); if(r.ok)return r; }catch{}
+      return (await shell.match("index.html")) || Response.error();
+    }
+    if(data){
+      const cache=await caches.open(DATA);
+      if(q.cache!=="no-cache" && q.cache!=="reload"){const hit=await cache.match(q);if(hit)return hit;}
+      try{const r=await fetch(q,{cache:"no-cache"});if(r.ok){try{await cache.put(q,r.clone());}catch{} return r;}}catch{}
+      return (await cache.match(q)) || (await shell.match(q)) || (await (await caches.open(LEGACY)).match(q)) || (await (await caches.open("pg-shell-v9")).match(q)) || Response.error();
+    }
+    const hit=await shell.match(q);
+    if(hit)return hit;
+    try{return await fetch(q);}catch{return Response.error();}
+  })());
 });
