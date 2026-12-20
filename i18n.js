@@ -219,7 +219,7 @@
     return out;
   };
   window.tUI = tr;
-  const SKIP = el => el.closest && el.closest(".verses .v > :not(.n):not(.star), .nowtext, #nowText .w, .w, .carRef .vt, textarea, script, style");
+  const SKIP = el => el.closest && el.closest(".verses .v > :not(.n):not(.star), .nowtext, #nowText .w, .w, .vocab-original, .vocab-translation, .carRef .vt, textarea, script, style");
   function walk(root) {
     if (!root) return;
     if (root.nodeType === 3) { if (root.parentElement && !SKIP(root.parentElement)) { const n = tr(root.nodeValue); if (n !== root.nodeValue) root.nodeValue = n; } return; }

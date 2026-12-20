@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.4";
+const VERSION = "web 6.5";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -584,7 +584,7 @@ function colorPair(ed, book, ch, n, src, tr, form, enWords) {
     if (/^\s+$/.test(tok)) return tok;
     const g = sg[i++] || 0, study = fN && tok.replace(/[^\p{L}\p{M}]/gu, "") === fN.replace(/[^\p{L}\p{M}]/gu, "");
     if (study && g && !studyG) studyG = g;
-    return `<span class="w${study ? " study" : ""}"${col(g)}>${esc(tok)}</span>`;
+    return vocabSpan(tok, i - 1, col(g), study ? " study" : "");
   });
   let j = 0; const want = enWords ? enWords.map(w => w.toLowerCase()) : null; let wi = 0;
   const tHtml = tr ? esc(tr).replace(/[\p{L}\p{N}’'][\p{L}\p{N}’'-]*/gu, w => {
@@ -674,6 +674,7 @@ const P = {
 function curRef() { return P.passage ? Books.abbr(P.passage.book) + " " + P.passage.chapter + ":" + P.verse : "—"; }
 
 async function openPassage(lang, book, chapter, start = null, end = null, opts = {}) {
+  stopVocab();
   stopGap();
   const key = book + "." + chapter;
   const a = chapterAudio(lang, key);
@@ -744,7 +745,7 @@ async function startItem(fromSelection) {
 }
 function waitMeta() { return audio.readyState >= 1 ? Promise.resolve() : new Promise(r => { audio.addEventListener("loadedmetadata", r, { once: true }); setTimeout(r, 3000); }); }
 function stopGap() { if (P.gapTimer) { clearTimeout(P.gapTimer); P.gapTimer = null; } }
-function play() { if (!P.kind) return; if (!P.loadedTrack) return startItem(true); audio.play().catch(() => {}); }
+function play() { stopVocab(); if (!P.kind) return; if (!P.loadedTrack) return startItem(true); audio.play().catch(() => {}); }
 function pause() { stopGap(); audio.pause(); }
 function toggle() { if (P.gapTimer) { pause(); return; } if (audio.paused) play(); else pause(); }
 
@@ -934,7 +935,7 @@ function playPlaylistItem(id, index) {
 function addToPlaylist(item) {
   const sh = $("#sheet"); sh.hidden = false;
   sh.innerHTML = `<div class="panel"><h2>Adicionar ${esc(Ref.label({ book: item.book, chapter: item.chapter, verse: item.start, end: item.end }))}</h2>
-    <ul class="list">${S.playlists.map(p => `<li><div class="t">${esc(p.name)}<div class="sub">${p.items.length} itens</div></div><button class="primary" data-add="${p.id}">Adicionar</button></li>`).join("") || '<li class="muted">Nenhuma playlist ainda.</li>'}</ul>
+    <ul class="list">${S.playlists.filter(p => p.kind !== "vocabulary").map(p => `<li><div class="t">${esc(p.name)}<div class="sub">${p.items.length} itens</div></div><button class="primary" data-add="${p.id}">Adicionar</button></li>`).join("") || '<li class="muted">Nenhuma playlist ainda.</li>'}</ul>
     <div class="row" style="margin-top:10px"><button class="grow" id="plNew">+ Nova playlist</button><button class="grow" id="plClose">Fechar</button></div></div>`;
   sh.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.add); p.items.push({ ...item }); savePlaylists(); hideProgress(); toast("Adicionado a " + p.name); });
   $("#plNew").onclick = () => { const n = prompt("Nome da playlist:"); if (n) { S.playlists.push({ id: uid(), name: n, items: [{ ...item }] }); savePlaylists(); hideProgress(); toast("Criada: " + n); } };
@@ -951,6 +952,7 @@ function render() {
   else if (S.tab === "playlists") renderPlaylists(v);
   else renderSettings(v);
   renderMini();
+  hydratePao(v);
 }
 
 // Botões de idioma: sempre visíveis. Trocar de idioma mantém o mesmo trecho.
@@ -1074,8 +1076,8 @@ function nowVersesHtml() {
   return nums.map(([n, t]) => {
     const it = ctx && ctx.it && n === ctx.it.start ? ctx.it : null;
     const cp = colorPair(ed, p.book, p.chapter, n, t, trMap[n], ctx && ctx.form, it && it.en);
-    if (cp) return `<div class="nowv"><span class="n">${n}</span>${cp[0]}${cp[1] ? `<div class="nowtr">${cp[1]}</div>` : ""}</div>`;
-    return `<div class="nowv"><span class="n">${n}</span>${highlightForm(t, ctx && ctx.form)}${(x => x ? `<div class="nowtr">${x}</div>` : "")(trFor(p, n, trMap))}</div>`;
+    if (cp) return `<div class="nowv" data-v="${n}"><span class="n">${n}</span>${cp[0]}${cp[1] ? `<div class="nowtr">${cp[1]}</div>` : ""}${paoHtml(n)}</div>`;
+    return `<div class="nowv" data-v="${n}"><span class="n">${n}</span>${vocabWords(t, ed.id === "heb_wlc", ctx && ctx.form)}${(x => x ? `<div class="nowtr">${x}</div>` : "")(trFor(p, n, trMap))}${paoHtml(n)}</div>`;
   }).join("");
 }
 function updateNow() {
@@ -1083,7 +1085,7 @@ function updateNow() {
   const ns = $("#nowStar"); if (ns && S.view) ns.textContent = isFav(S.view.lang, S.view.book, S.view.chapter, P.verse) ? "★" : "☆";
   document.querySelectorAll("#vstrip button.on").forEach(b => b.classList.remove("on"));
   const sb = document.querySelector(`#vstrip [data-vs="${P.verse}"]`); if (sb) { sb.classList.add("on"); const st = $("#vstrip"); if (st) st.scrollLeft = sb.offsetLeft - st.clientWidth / 2 + sb.clientWidth / 2; }
-  const t = $("#nowText"); if (t) t.innerHTML = nowVersesHtml();
+  const t = $("#nowText"); if (t) { t.innerHTML = nowVersesHtml(); hydratePao(t); }
   showChapterPhoto();
 }
 function renderStudy(v) {
@@ -1144,7 +1146,7 @@ function renderStudy(v) {
   </div>
   <div class="label" style="margin:14px 4px 2px">${esc(Books.name(book))} ${chapter}</div>
   <div class="verses ${cls}" style="--text-size:${S.settings.textSize}px">
-    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span><span class="star" data-star="${n}">${isFav(lang, book, chapter, n) ? "★" : "☆"}</span>${(cp => cp ? cp[0] + (cp[1] ? `<span class="tr">${cp[1]}</span>` : "") : (p && ctx && sel && n >= sel[0] && n <= sel[1] ? highlightForm(t, ctx.form) : esc(t)) + (trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""))(colorPair(ed, book, chapter, n, t, trMap[n], p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null, p && ctx && ctx.it && n === ctx.it.start ? ctx.it.en : null))}</div>`).join("")
+    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span><span class="star" data-star="${n}">${isFav(lang, book, chapter, n) ? "★" : "☆"}</span>${(cp => cp ? cp[0] + (cp[1] ? `<span class="tr">${cp[1]}</span>` : "") : (vocabWords(t, ed.id === "heb_wlc", p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null)) + (trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""))(colorPair(ed, book, chapter, n, t, trMap[n], p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null, p && ctx && ctx.it && n === ctx.it.start ? ctx.it.en : null))}${paoHtml(n)}</div>`).join("")
       : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (book && !Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
   </div>`;
   bindLangChips(v, switchLang);
@@ -1186,7 +1188,7 @@ function colorRow(src, tr, sg, eg, edId, key, n) {
   if (colorMode() === "rare") { const rg = rareGroups(edId, src.split(/\s+/).filter(Boolean), sg, key, n) || new Map(); col = g => rg.has(g) ? ` style="color:${rg.get(g)};font-weight:600"` : ""; }
   else { const pal = versePalette(Math.max(0, ...sg, ...eg)); col = g => g ? ` style="color:${pal[g - 1]}"` : ""; }
   let i = 0, j = 0;
-  const s = src.replace(/\S+|\s+/g, tok => /^\s+$/.test(tok) ? tok : `<span class="w"${col(sg[i++] || 0)}>${esc(tok)}</span>`);
+  const s = src.replace(/\S+|\s+/g, tok => /^\s+$/.test(tok) ? tok : vocabSpan(tok, i, col(sg[i++] || 0)));
   const t = tr ? esc(tr).replace(/[\p{L}\p{N}’'][\p{L}\p{N}’'-]*/gu, w => `<span class="w"${col(eg[j++] || 0)}>${w}</span>`) : "";
   return [s, t];
 }
@@ -1203,8 +1205,8 @@ function renderReading(v, lang, book, chapter) {
   const trOf = (n, row) => { if (!T) return ""; if (row && row[2]) { const c = T[book + "." + row[2][0]]; return c ? c[row[2][1]] || "" : ""; } return (T[key] || {})[n] || ""; };
   const verse = ([n, t]) => {
     const row = rows && rows[n], trt = S.settings.showTr ? trOf(n, row) : "";
-    const [sh, th] = row ? colorRow(t, trt, row[0], row[1], ed.id, key, n) : [esc(t), esc(trt)];
-    return `<div class="rv"><span class="n">${n}</span>${sh}${th ? `<span class="tr">${th}</span>` : ""}</div>`;
+    const [sh, th] = row ? colorRow(t, trt, row[0], row[1], ed.id, key, n) : [vocabWords(t, ed.id === "heb_wlc"), esc(trt)];
+    return `<div class="rv" data-v="${n}"><span class="n">${n}</span>${sh}${th ? `<span class="tr">${th}</span>` : ""}${paoHtml(n)}</div>`;
   };
   const trNote = lang === "English" && !tr ? `<div class="warn">Para ver a NVI em português embaixo, importe o arquivo <b>por_nvi.json</b> em Ajustes → Textos.</div>` : "";
   v.innerHTML = `
@@ -1389,9 +1391,10 @@ function playlistCard(p) {
 function renderPlaylists(v) {
   $("#title").textContent = "Playlists";
   const groups = new Map();
-  for (const p of S.playlists) { const g = p.group || "Minhas playlists"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
+  for (const p of S.playlists.filter(p=>p.kind!=="vocabulary")) { const g = p.group || "Minhas playlists"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
   const sources = [...new Set(S.playlists.filter(p => p.source).map(p => p.source))];
-  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow${S.settings.shuffle ? " primary" : ""}" onclick="toggleShuffle()">🔀 Aleatório: ${S.settings.shuffle ? "ligado" : "desligado"}</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
+  v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="vocabNew">+ Vocabulário</button><button class="grow${S.settings.shuffle ? " primary" : ""}" onclick="toggleShuffle()">🔀 Aleatório: ${S.settings.shuffle ? "ligado" : "desligado"}</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
+  ${vocabLists().map(vocabCard).join("")}
   ${sources.map(src => `<div class="row small muted" style="margin:2px 4px">${esc(src)}: ${S.playlists.filter(p => p.source === src).length} playlists <span class="grow"></span><button class="ghost" data-rmsrc="${esc(src)}" style="color:var(--red)">Apagar todas</button></div>`).join("")}
   ${(() => {
     // grupos com "A › B" viram pastas dentro de pastas: toque para abrir e ir descendo
@@ -1406,6 +1409,8 @@ function renderPlaylists(v) {
     }).join("");
   })()}`;
   $("#plAdd").onclick = () => { const n = prompt("Nome da playlist:"); if (n) { S.playlists.push({ id: uid(), name: n, items: [] }); savePlaylists(); render(); } };
+  $("#vocabNew").onclick = async () => { const name=prompt("Nome da playlist de vocabulário:");if(name?.trim()){const p={id:uid(),name:name.trim(),kind:"vocabulary",items:[]};S.playlists.push(p);S.openPl=p.id;try{await savePlaylists();S.settings.vocabList=p.id;await saveSettings();render();}catch(e){toast("Não consegui salvar.");}} };
+  bindVocabCards(v);
   $("#plImport").onclick = () => $("#pickPlaylists").click();
   $("#plRecover").onclick = () => recoverPlaylists();
   v.querySelectorAll("details.group").forEach(d => d.addEventListener("toggle", e => { e.stopPropagation(); S.openGroups ||= new Set(); d.open ? S.openGroups.add(d.dataset.group) : S.openGroups.delete(d.dataset.group); }));
@@ -1531,6 +1536,7 @@ async function renderSettings(v) {
     <div class="row"><button class="grow" id="sPhotos">🖼 Fotos ou .zip</button><button class="grow" id="sPhotosDir">📁 Pasta inteira</button></div></div>
   <div class="card"><h2>Backup</h2><p class="muted small">Playlists, marcações e ajustes (sem os áudios).</p>
     <div class="row"><button class="grow" id="sExport">Exportar</button><button class="grow" id="sImport">Restaurar</button></div></div>
+  <div style="text-align:right"><button class="ghost" id="paoSettings" title="Memorização pessoal" aria-label="Memorização pessoal">◈</button></div><div id="paoOptions" class="card" hidden><h2>Memorização pessoal</h2><label class="row"><input type="checkbox" id="paoEnabled"${st.paoEnabled ? " checked" : ""}> Mostrar imagens de cada número de versículo</label><p class="muted small">As imagens ficam só neste aparelho. ${S.paoNumbers.size} números importados. Use fotos numeradas (1.jpg, 2.jpg…) ou um ZIP; para uma folha em grade, ajuste as linhas e colunas.</p><div class="row"><button class="grow" id="paoImport">Fotos ou ZIP</button><button class="grow" id="paoGrid">Folha de imagens</button></div><input id="paoFiles" type="file" multiple accept="image/*,.zip" hidden><input id="paoSheetFile" type="file" accept="image/*" hidden></div>
   <p class="muted small" style="text-align:center">Polyglot Bible Studio · ${VERSION}</p>`;
   storageInfo();
   $("#storTest").onclick = async () => {
@@ -1566,6 +1572,12 @@ async function renderSettings(v) {
   $("#sImpText").onclick = () => $("#pickText").click();
   $("#sExport").onclick = exportBackup;
   $("#sImport").onclick = () => $("#pickBackup").click();
+  $("#paoSettings").onclick=()=>{$("#paoOptions").hidden=!$("#paoOptions").hidden;};
+  $("#paoEnabled").onchange=e=>{st.paoEnabled=e.target.checked;saveSettings().catch(()=>toast("Não consegui salvar."));};
+  $("#paoImport").onclick=()=>$("#paoFiles").click();
+  $("#paoGrid").onclick=()=>$("#paoSheetFile").click();
+  $("#paoFiles").onchange=e=>{const fs=[...e.target.files];e.target.value="";if(fs.length)importPao(fs);};
+  $("#paoSheetFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)paoGrid(f);};
   $("#sPhotos").onclick = () => $("#pickPhotos").click();
   $("#bbKey").onchange = e => { st.bbKey = e.target.value.trim(); saveSettings(); };
   $("#bbFind").onclick = () => { st.bbKey = $("#bbKey").value.trim(); saveSettings(); bbSearch(); };
@@ -1663,9 +1675,161 @@ function renderCar() {
 function cycleRepeat() { const o = [1, 3, 5, 10, 0]; S.settings.repeats = o[(o.indexOf(S.settings.repeats) + 1) % o.length]; P.repeatCount = 0; saveSettings(); renderCar(); renderControls(); }
 function toggleMode() { setMode(S.settings.mode === "chapter" ? "verse" : "chapter"); setTimeout(renderCar, 300); }
 
+
+// ---------- Vocabulário pessoal e imagens PAO (somente neste aparelho) ----------
+const vocabLocale = { Greek: "el-GR", Hebrew: "he-IL", Latin: "la", German: "de-DE", French: "fr-FR", Spanish: "es-ES", English: "en-US" };
+const vocabText = tok => tok.replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, "");
+function vocabTokens(text, heb) { return (String(text).match(heb ? /[^\s־]+־?/g : /\S+/g) || []); }
+function vocabSpan(tok, index, attrs = "", cls = "") {
+  return vocabText(tok) ? '<span class="w vocab-word'+cls+'" role="button" tabindex="0" data-windex="'+index+'"'+attrs+'>'+esc(tok)+'</span>' : esc(tok);
+}
+function vocabWords(text, heb, form) {
+  let i = 0;
+  return String(text).replace(heb ? /[^\s־]+־?|\s+/g : /\S+|\s+/g, tok => /^\s+$/.test(tok) ? tok :
+    vocabSpan(tok, i++, "", form && vocabText(tok) === vocabText(form) ? " study" : ""));
+}
+const vocabLists = () => S.playlists.filter(p => p.kind === "vocabulary");
+let vocabSpeaking = 0;
+function stopVocab() { vocabSpeaking++; if (window.speechSynthesis) window.speechSynthesis.cancel(); }
+function vocabSpeak(items, loop = false) {
+  stopVocab(); pause();
+  if (!items.length) return;
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) { toast("Pronúncia indisponível neste navegador."); return; }
+  const token = vocabSpeaking, syn = window.speechSynthesis;
+  function speakItem(i, phase) {
+    if (token !== vocabSpeaking) return;
+    if (i >= items.length) { if (loop) i = 0; else { toast("Fim do vocabulário."); return; } }
+    const it = items[i], text = phase === 2 ? (BOOK_INFO[it.book]?.en || it.book) + " chapter " + it.chapter + ", verse " + it.start : phase === 1 ? (it.translation || "") : it.word, locale = phase ? "en-US" : vocabLocale[it.lang];
+    if (!text) { speakItem(phase === 2 ? i + 1 : i, phase === 2 ? 0 : phase + 1); return; }
+    const voices = syn.getVoices(), voice = voices.find(v => v.lang.toLowerCase().replace("_","-") === locale.toLowerCase()) || voices.find(v => v.lang.toLowerCase().split(/[-_]/)[0] === locale.toLowerCase().split("-")[0]);
+    if (!voice && voices.length) { stopVocab(); toast("Voz não instalada para " + locale + ". Confira os ajustes de voz do aparelho.", 5000); return; }
+    const u = new SpeechSynthesisUtterance(text); u.lang = locale; u.rate = phase ? 0.9 : 0.75;
+    if (voice) u.voice = voice;
+    u.onend = () => { if (token === vocabSpeaking) speakItem(phase === 2 ? i + 1 : i, phase === 2 ? 0 : phase + 1); };
+    u.onerror = () => { if (token === vocabSpeaking) toast("Não consegui gerar a voz de " + locale + ".", 5000); };
+    syn.speak(u);
+  }
+  speakItem(0, 0);
+}
+async function vocabSuggestion(it, indexes) {
+  if (it.lang === "English") return it.word;
+  const id = it.edition;
+  let target, al;
+  if (id === "grc_sblgnt" || id === "heb_wlc") { target = "eng_bsb"; al = alignFor(it.book); if (!al && S.align[it.book] instanceof Promise) { await S.align[it.book]; al = S.align[it.book]; } }
+  else if (PAIRS[id] && PAIRS[id].startsWith("eng_")) { target = PAIRS[id]; al = align2For(id, it.book); const k = id+"/"+it.book; if (!al && S.align2[k] instanceof Promise) { await S.align2[k]; al = S.align2[k]; } }
+  const row = al && al[it.chapter] && al[it.chapter][it.start];
+  if (!target || !row) return "";
+  await loadEdition(target);
+  const [sg, eg, ref] = row, groups = new Set(indexes.map(i => sg[i]).filter(Boolean));
+  const t = S.texts[target]?.[it.book+"."+(ref ? ref[0] : it.chapter)]?.[ref ? ref[1] : it.start];
+  if (!t || !groups.size) return "";
+  const words = t.match(/[\p{L}\p{N}’'][\p{L}\p{N}’'-]*/gu) || [];
+  if (words.length !== eg.length) return "";
+  return words.filter((w,i) => groups.has(eg[i])).join(" ");
+}
+function openVocabWord(n, index, p) {
+  const ed = editionFor(p.lang,p.book), t = S.texts[ed?.id]?.[p.book+"."+p.chapter]?.[n]; if (!t) return;
+  const toks = vocabTokens(t, ed.id === "heb_wlc"), word = vocabText(toks[index] || ""); if (!word) return;
+  pause(); stopVocab();
+  const sh = $("#sheet"); sh.hidden = false;
+  let selected = [index], request = 0, changed = false, edited = "";
+  const item = () => ({ lang:p.lang, book:p.book, chapter:p.chapter, start:n, end:n, edition:ed.id, word:selected.map(i=>vocabText(toks[i])).join(" "), translation:"", indexes:[...selected] });
+  const label = () => Ref.label({book:p.book,chapter:p.chapter,verse:n});
+  function draw() {
+    const it = item(), lists = vocabLists(), preferred = S.settings.vocabList;
+    sh.innerHTML = '<div class="panel"><h2>Vocabulário · '+esc(label())+'</h2><div class="vocab-original" dir="auto">'+esc(it.word)+'</div>'+
+      '<div class="row" style="flex-wrap:wrap;margin:8px 0"><button id="vPrev">+ Palavra anterior</button><button id="vNext">+ Próxima palavra</button><button id="vReset">Só esta palavra</button></div>'+
+      '<label class="label" for="vTranslation">Tradução em inglês (editável)</label><input id="vTranslation" type="text" autocomplete="off" placeholder="Digite ou corrija a tradução"><div class="muted small" id="vSuggest"></div>'+
+      '<div class="row" style="margin-top:10px"><button id="vListen">🔊 Ouvir</button><button id="vNew">+ Criar playlist</button></div>'+
+      (lists.length ? '<label class="label" for="vList">Minha playlist</label><select id="vList">'+lists.map(l=>'<option value="'+esc(l.id)+'"'+(l.id===preferred?' selected':'')+'>'+esc(l.name)+'</option>').join("")+'</select>' : '<p class="muted small">Crie sua primeira playlist de palavras.</p>')+
+      '<div class="row" style="margin-top:12px"><button class="primary grow" id="vAdd" '+(lists.length?'':'disabled')+'>+ Adicionar à playlist</button><button id="vClose">Fechar</button></div></div>';
+    const input = $("#vTranslation"); input.value=edited;
+    input.oninput=()=>{ changed=true; edited=input.value; };
+    const ticket=++request;
+    $("#vSuggest").textContent=changed?"":"Buscando tradução no texto alinhado…";
+    if (!changed) vocabSuggestion(it,selected).then(s=>{ if(ticket!==request || !input.isConnected || changed)return; input.value=edited=s; $("#vSuggest").textContent=s?"Sugestão do texto bíblico alinhado; confira e edite.":"Sem tradução alinhada para esta palavra. Digite em inglês."; }).catch(()=>{if(input.isConnected && ticket===request)$("#vSuggest").textContent="Sem tradução disponível; digite em inglês.";});
+    $("#vPrev").disabled=selected.length>=3||selected[0]===0;
+    $("#vNext").disabled=selected.length>=3||selected.at(-1)>=toks.length-1;
+    const reset=()=>{changed=false; edited=""; draw();};
+    $("#vPrev").onclick=()=>{selected.unshift(selected[0]-1);reset();};
+    $("#vNext").onclick=()=>{selected.push(selected.at(-1)+1);reset();};
+    $("#vReset").onclick=()=>{selected=[index];reset();};
+    $("#vListen").onclick=()=>vocabSpeak([{...it,translation:input.value.trim()}]);
+    $("#vClose").onclick=()=>{request++;stopVocab();hideProgress();};
+    $("#vNew").onclick=async()=>{const name=prompt("Nome da playlist de vocabulário:");if(!name?.trim())return; const pl={id:uid(),name:name.trim(),kind:"vocabulary",items:[]};S.playlists.push(pl);try{await savePlaylists();S.settings.vocabList=pl.id;await saveSettings();draw();}catch(e){toast("Não consegui salvar a playlist.");}};
+    $("#vAdd").onclick=async()=>{const pl=vocabLists().find(l=>l.id===$("#vList").value); if(!pl)return;
+      const entry={...item(),translation:input.value.trim()}; if(pl.items.some(x=>x.edition===entry.edition&&x.book===entry.book&&x.chapter===entry.chapter&&x.start===entry.start&&JSON.stringify(x.indexes)===JSON.stringify(entry.indexes))){toast("Esta palavra já está na playlist.");return;}
+      $("#vAdd").disabled=true;pl.items.push(entry);try{await savePlaylists();S.settings.vocabList=pl.id;saveSettings().catch(()=>{});request++;stopVocab();hideProgress();toast("Adicionado a "+pl.name);}catch(e){pl.items.pop();$("#vAdd").disabled=false;toast("Não consegui salvar a palavra.");}
+    };
+  }
+  draw();
+}
+function vocabClick(e) {
+  const w=e.target.closest?.("[data-windex]"); if(!w||S.tab!=="study"||!S.view)return;
+  const holder=w.closest("[data-v]"); if(!holder)return;
+  e.preventDefault(); e.stopPropagation(); openVocabWord(+holder.dataset.v,+w.dataset.windex,{...S.view});
+}
+function vocabCard(p) {
+  const open=S.openPl===p.id;
+  return '<details class="card pl vocab-pl" data-vpl="'+esc(p.id)+'" '+(open?'open':'')+'><summary class="row"><div class="grow"><b>'+esc(p.name)+'</b><div class="muted small">'+p.items.length+' palavras · Vocabulário</div></div><button class="primary" data-vplay="'+esc(p.id)+'">▶︎</button><button data-vstop>■</button></summary><div class="vocab-list">'+p.items.map((it,i)=>'<div class="vocab-entry"><div class="row"><div class="grow"><div class="muted small">'+esc(Ref.label({book:it.book,chapter:it.chapter,verse:it.start}))+' · '+esc(LANG[it.lang]?.pt||it.lang)+'</div><div class="vocab-original" dir="auto">'+esc(it.word)+'</div><div class="vocab-translation">'+esc(it.translation||"Sem tradução")+'</div>'+paoHtml(it.start)+'</div><button data-vlisten="'+i+'">🔊</button><button data-vedit="'+i+'">✏️</button><button data-vdelete="'+i+'">✕</button></div></div>').join("")+(p.items.length?"":'<p class="muted">Toque nas palavras na Bíblia para adicioná-las.</p>')+'</div><div class="row"><label class="grow small"><input type="checkbox" data-vloop '+(p.loop?'checked':'')+'> Repetir playlist</label><button data-vrename>Renomear</button><button data-vremove>Apagar</button></div></details>';
+}
+function bindVocabCards(v) {
+  v.querySelectorAll("[data-vpl]").forEach(d=>{
+    const p=vocabLists().find(x=>x.id===d.dataset.vpl);if(!p)return;
+    d.addEventListener("toggle",()=>{if(d.open){S.openPl=p.id;hydratePao(d);}});
+    d.querySelector("[data-vplay]").onclick=e=>{e.preventDefault();e.stopPropagation();vocabSpeak([...p.items],p.loop);};
+    d.querySelector("[data-vstop]").onclick=e=>{e.preventDefault();e.stopPropagation();stopVocab();};
+    d.querySelectorAll("[data-vlisten]").forEach(b=>b.onclick=()=>vocabSpeak([p.items[+b.dataset.vlisten]]));
+    d.querySelectorAll("[data-vedit]").forEach(b=>b.onclick=async()=>{const it=p.items[+b.dataset.vedit], t=prompt("Tradução em inglês:",it.translation);if(t===null)return;const old=it.translation;it.translation=t.trim();try{await savePlaylists();S.openPl=p.id;render();}catch(e){it.translation=old;toast("Não consegui salvar.");}});
+    d.querySelectorAll("[data-vdelete]").forEach(b=>b.onclick=async()=>{const i=+b.dataset.vdelete,removed=p.items.splice(i,1);try{await savePlaylists();S.openPl=p.id;render();}catch(e){p.items.splice(i,0,...removed);toast("Não consegui salvar.");}});
+    d.querySelector("[data-vloop]").onchange=e=>{p.loop=e.target.checked;savePlaylists().catch(()=>toast("Não consegui salvar."));};
+    d.querySelector("[data-vrename]").onclick=()=>{const n=prompt("Novo nome:",p.name);if(n?.trim()){p.name=n.trim();savePlaylists().then(render).catch(()=>toast("Não consegui salvar."));}};
+    d.querySelector("[data-vremove]").onclick=()=>{if(!confirm("Apagar a playlist "+p.name+"?"))return;stopVocab();(S.deletedPl ||= new Set()).add(p.id);S.playlists=S.playlists.filter(x=>x!==p);savePlaylists().then(render).catch(()=>toast("Não consegui salvar."));};
+  });
+}
+S.paoNumbers=new Set(); S.paoUrls={};
+function paoHtml(n) { return S.settings.paoEnabled && S.paoNumbers.has(+n) ? '<div class="pao-photo" data-pao="'+(+n)+'" aria-label="Imagem pessoal do versículo '+(+n)+'"></div>' : ""; }
+async function hydratePao(root=document) {
+  for(const box of root.querySelectorAll("[data-pao]")) {
+    const n=+box.dataset.pao;if(box.querySelector("img"))continue;
+    try {let u=S.paoUrls[n];if(!u){const b=await DB.get("blobs","pao:"+n);if(!b)continue;u=S.paoUrls[n] ||= URL.createObjectURL(b);}
+      if(!box.isConnected||!S.settings.paoEnabled)continue;const img=document.createElement("img");img.src=u;img.alt="Imagem "+n;img.loading="lazy";box.replaceChildren(img);
+    }catch(e){}
+  }
+}
+async function storePao(n,b) {
+  await DB.put("blobs",b,"pao:"+n);if(S.paoUrls[n]){URL.revokeObjectURL(S.paoUrls[n]);delete S.paoUrls[n];}S.paoNumbers.add(n);
+}
+async function importPao(files) {
+  let count=0,bad=0; const items=[];
+  for(const f of files) {
+    try{if(/\.zip$/i.test(f.name)){for(const en of await Zip.list(f))if(IMG_RE.test(en.name))items.push({name:en.name.split("/").pop(),get:async()=>new File([await Zip.read(f,en)],en.name)});}
+    else items.push({name:f.name,get:async()=>f});}catch(e){bad++;}
+  }
+  for(const it of items){const match=it.name.match(/^0*(\d{1,3})\.(?:jpe?g|png|webp|gif|heic|heif)$/i);if(!match||+match[1]>999){bad++;continue;}try{await storePao(+match[1],await shrinkImage(await it.get()));count++;}catch(e){bad++;}}
+  try{await DB.kvSet("paoNumbers",[...S.paoNumbers]);if(count){S.settings.paoEnabled=true;await saveSettings();}}catch(e){toast("Não consegui salvar o índice das fotos.");return;}
+  render();toast(count+" fotos PAO importadas"+(bad?" · "+bad+" não reconhecidas (use nomes como 1.jpg)":"")+".",5000);
+}
+function paoGrid(file) {
+  const url=URL.createObjectURL(file), sh=$("#sheet");sh.hidden=false;
+  sh.innerHTML='<div class="panel"><h2>Importar folha de imagens PAO</h2><p class="muted small">Ajuste as linhas e colunas até a grade corresponder à folha. A numeração segue da esquerda para a direita, de cima para baixo.</p><div class="pao-grid-preview"><img id="paoSheet" src="'+url+'"><div id="paoOverlay"></div></div><div class="row"><label class="grow">Primeiro número<input id="paoFirst" type="number" min="0" max="999" value="0"></label><label class="grow">Colunas<input id="paoCols" type="number" min="1" max="30" value="10"></label><label class="grow">Linhas<input id="paoRows" type="number" min="1" max="30" value="10"></label></div><div class="row" style="margin-top:10px"><button class="primary grow" id="paoCrop">Importar recortes</button><button id="paoCancel">Cancelar</button></div></div>';
+  const img=$("#paoSheet"), overlay=$("#paoOverlay"); const val=(id,min,max)=>Math.max(min,Math.min(max,Math.trunc(+$(id).value||min)));
+  const preview=()=>{const c=val("#paoCols",1,30),r=val("#paoRows",1,30),start=val("#paoFirst",0,999);overlay.style.gridTemplateColumns='repeat('+c+', 1fr)';overlay.style.gridTemplateRows='repeat('+r+', 1fr)';overlay.innerHTML=Array.from({length:c*r},(_,i)=>'<span>'+(start+i)+'</span>').join("");};
+  ["#paoCols","#paoRows","#paoFirst"].forEach(id=>$(id).oninput=preview);preview();
+  $("#paoCancel").onclick=()=>{URL.revokeObjectURL(url);hideProgress();};
+  $("#paoCrop").onclick=async()=>{if(!img.complete||!img.naturalWidth){toast("Aguarde a imagem carregar.");return;}const c=val("#paoCols",1,30),r=val("#paoRows",1,30),start=val("#paoFirst",0,999);if(start+c*r>1000){toast("A numeração passa de 999.");return;}
+    if(!confirm("Importar "+c*r+" imagens numeradas de "+start+" a "+(start+c*r-1)+"? As imagens com os mesmos números serão substituídas."))return;
+    $("#paoCrop").disabled=true;let count=0;
+    const canvas=document.createElement("canvas"), w=img.naturalWidth/c,h=img.naturalHeight/r,scale=Math.min(1,500/Math.max(w,h)); canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));const ctx=canvas.getContext("2d");
+    try{for(let i=0;i<c*r;i++){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,(i%c)*w,Math.floor(i/c)*h,w,h,0,0,canvas.width,canvas.height);const b=await new Promise(res=>canvas.toBlob(res,"image/jpeg",.9));if(!b)throw Error("recorte inválido");await storePao(start+i,b);count++;}await DB.kvSet("paoNumbers",[...S.paoNumbers]);S.settings.paoEnabled=true;await saveSettings();toast(count+" imagens PAO importadas.");}catch(e){await DB.kvSet("paoNumbers",[...S.paoNumbers]).catch(()=>{});toast("Importação parcial: "+count+" imagens.");}finally{URL.revokeObjectURL(url);hideProgress();render();}
+  };
+}
+
 // ---------- Início ----------
 async function boot() {
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  $("#view").addEventListener("click",vocabClick,true);
+  $("#view").addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-windex]"))vocabClick(e);});
   $("#pickFiles").onchange = e => { importFiles(e.target.files, S.importLang || S.settings.lang); e.target.value = ""; };
   $("#pickFolder").onchange = e => { importFiles(e.target.files, S.importLang || S.settings.lang); e.target.value = ""; };
   $("#pickText").onchange = e => { if (e.target.files[0]) importText(e.target.files[0]); e.target.value = ""; };
@@ -1685,6 +1849,7 @@ async function boot() {
     S.playlists = playlists || []; S.marks = marks || []; if (Array.isArray(S.marks)) S.marks = {};
     S.tracks = tracks || [];
     try { S.photos = new Set((await DB.kvGet("photos")) || []); } catch (e) {}
+    try { S.paoNumbers = new Set((await DB.kvGet("paoNumbers")) || []); } catch (e) {}
     try { S.readCh = (await DB.kvGet("readCh")) || {}; } catch (e) {}
     // os nomes são relidos a cada abertura: melhorias do leitor valem para áudios já importados
     for (const t of S.tracks) t.ref = Ref.fromPath(t.path || t.name);

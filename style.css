@@ -235,3 +235,6 @@ ul.list li.done b { opacity: .75; }
 .readprog { margin-top: 10px; }
 .readprog .bar { height: 6px; border-radius: 3px; background: var(--card2); margin-top: 4px; overflow: hidden; }
 .readprog .bar i { display: block; height: 100%; background: var(--green); }
+
+/* Vocabulário pessoal e PAO */
+.vocab-word{cursor:pointer;border-radius:4px}.vocab-word:active,.vocab-word:focus-visible{background:var(--hl);outline:1px solid var(--accent)}.vocab-original{font-size:1.35rem;font-weight:600;overflow-wrap:anywhere}.vocab-translation{color:var(--text);overflow-wrap:anywhere}.vocab-entry{border-bottom:1px solid var(--line);padding:12px 0}.vocab-entry .row{align-items:flex-start}.vocab-entry button{padding:7px}.pao-photo{display:block;margin:6px 0 5px;line-height:0}.pao-photo img{max-width:96px;max-height:96px;border-radius:8px;object-fit:contain}.nowv .pao-photo img{max-width:140px;max-height:140px}.pao-grid-preview{position:relative;line-height:0;margin:8px 0}.pao-grid-preview img{width:100%;max-height:55vh;object-fit:fill}.pao-grid-preview #paoOverlay{position:absolute;inset:0;display:grid;pointer-events:none}.pao-grid-preview #paoOverlay span{border:1px solid #30baff88;font-size:9px;line-height:1;color:white;background:#0002;text-shadow:0 0 2px #000;text-align:center}.vocab-pl summary button{flex-shrink:0}
