@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.9";
+const VERSION = "web 6.10";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1076,8 +1076,8 @@ function nowVersesHtml() {
   return nums.map(([n, t]) => {
     const it = ctx && ctx.it && n === ctx.it.start ? ctx.it : null;
     const cp = colorPair(ed, p.book, p.chapter, n, t, trMap[n], ctx && ctx.form, it && it.en);
-    if (cp) return `<div class="nowv" data-v="${n}"><span class="n">${n}</span>${cp[0]}${cp[1] ? `<div class="nowtr">${cp[1]}</div>` : ""}${paoHtml(n)}</div>`;
-    return `<div class="nowv" data-v="${n}"><span class="n">${n}</span>${vocabWords(t, ed.id === "heb_wlc", ctx && ctx.form)}${(x => x ? `<div class="nowtr">${x}</div>` : "")(trFor(p, n, trMap))}${paoHtml(n)}</div>`;
+    if (cp) return `<div class="nowv" data-v="${n}">${verseNumber(n)}${cp[0]}${cp[1] ? `<div class="nowtr">${cp[1]}</div>` : ""}</div>`;
+    return `<div class="nowv" data-v="${n}">${verseNumber(n)}${vocabWords(t, ed.id === "heb_wlc", ctx && ctx.form)}${(x => x ? `<div class="nowtr">${x}</div>` : "")(trFor(p, n, trMap))}</div>`;
   }).join("");
 }
 function updateNow() {
@@ -1147,7 +1147,7 @@ function renderStudy(v) {
   </div>
   <div class="label" style="margin:14px 4px 2px">${esc(Books.name(book))} ${chapter}</div>
   <div class="verses ${cls}" style="--text-size:${S.settings.textSize}px">
-    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}"><span class="n">${n}</span><span class="star" data-star="${n}">${isFav(lang, book, chapter, n) ? "★" : "☆"}</span>${(cp => cp ? cp[0] + (cp[1] ? `<span class="tr">${cp[1]}</span>` : "") : (vocabWords(t, ed.id === "heb_wlc", p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null)) + (trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""))(colorPair(ed, book, chapter, n, t, trMap[n], p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null, p && ctx && ctx.it && n === ctx.it.start ? ctx.it.en : null))}${paoHtml(n)}</div>`).join("")
+    ${vv ? vv.map(([n, t]) => `<div class="v${p && n === P.verse ? " on" : ""}${sel && n >= sel[0] && n <= sel[1] ? " sel" : ""}" id="v${n}" data-v="${n}">${verseNumber(n)}<span class="star" data-star="${n}">${isFav(lang, book, chapter, n) ? "★" : "☆"}</span>${(cp => cp ? cp[0] + (cp[1] ? `<span class="tr">${cp[1]}</span>` : "") : (vocabWords(t, ed.id === "heb_wlc", p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null)) + (trMap[n] ? `<span class="tr">${esc(trMap[n])}</span>` : ""))(colorPair(ed, book, chapter, n, t, trMap[n], p && ctx && sel && n >= sel[0] && n <= sel[1] ? ctx.form : null, p && ctx && ctx.it && n === ctx.it.start ? ctx.it.en : null))}</div>`).join("")
       : `<p class="muted">${ed ? "Carregando texto…" : "Sem texto para este livro em " + LANG[lang].pt + (book && !Books.isNT(book) && lang === "Greek" ? ". Importe a LXX em Ajustes." : ".")}</p>`}
   </div>`;
   bindLangChips(v, switchLang);
@@ -1207,7 +1207,7 @@ function renderReading(v, lang, book, chapter) {
   const verse = ([n, t]) => {
     const row = rows && rows[n], trt = S.settings.showTr ? trOf(n, row) : "";
     const [sh, th] = row ? colorRow(t, trt, row[0], row[1], ed.id, key, n) : [vocabWords(t, ed.id === "heb_wlc"), esc(trt)];
-    return `<div class="rv" data-v="${n}"><span class="n">${n}</span>${sh}${th ? `<span class="tr">${th}</span>` : ""}${paoHtml(n)}</div>`;
+    return `<div class="rv" data-v="${n}">${verseNumber(n)}${sh}${th ? `<span class="tr">${th}</span>` : ""}</div>`;
   };
   const trNote = lang === "English" && !tr ? `<div class="warn">Para ver a NVI em português embaixo, importe o arquivo <b>por_nvi.json</b> em Ajustes → Textos.</div>` : "";
   v.innerHTML = `
@@ -1571,7 +1571,7 @@ async function renderSettings(v) {
     <div class="row"><button class="grow" id="sPhotos">🖼 Fotos ou .zip</button><button class="grow" id="sPhotosDir">📁 Pasta inteira</button></div></div>
   <div class="card"><h2>Backup</h2><p class="muted small">Playlists, marcações e ajustes (sem os áudios).</p>
     <div class="row"><button class="grow" id="sExport">Exportar</button><button class="grow" id="sImport">Restaurar</button></div></div>
-  <div style="text-align:right"><button class="ghost" id="paoSettings" title="Memorização pessoal" aria-label="Memorização pessoal">◈</button></div><div id="paoOptions" class="card" hidden><h2>Memorização pessoal</h2><label class="row"><input type="checkbox" id="paoEnabled"${st.paoEnabled ? " checked" : ""}> Mostrar imagens de cada número de versículo</label><p class="muted small">As imagens ficam só neste aparelho. ${S.paoNumbers.size} números importados. Use fotos numeradas (1.jpg, 2.jpg…) ou um ZIP; para uma folha em grade, ajuste as linhas e colunas.</p><div class="row"><button class="grow" id="paoImport">Fotos ou ZIP</button><button class="grow" id="paoGrid">Folha de imagens</button></div><input id="paoFiles" type="file" multiple accept="image/*,.zip" hidden><input id="paoSheetFile" type="file" accept="image/*" hidden></div>
+  <div style="text-align:right"><button class="ghost" id="paoSettings" title="Memorização pessoal" aria-label="Memorização pessoal">◈</button></div><div id="paoOptions" class="card" hidden><h2>Memorização pessoal</h2><label class="row"><input type="checkbox" id="paoEnabled"${st.paoEnabled ? " checked" : ""}> Mostrar fotos ao lado dos versículos</label><p class="muted small">Fotos locais, fora do backup do app. ${S.paoNumbers.size} números importados. Use fotos numeradas (1.jpg, 2.jpg…) ou um ZIP; para uma folha em grade, ajuste as linhas e colunas.</p><div class="row"><button id="paoAtlas" class="primary grow">Folha PAO 1–100</button><input type="file" id="paoAtlasFile" accept="image/*" hidden></div><div class="row" style="margin-top:8px"><button class="grow" id="paoImport">Fotos ou ZIP</button><button class="grow" id="paoGrid">Folha de imagens</button></div><input id="paoFiles" type="file" multiple accept="image/*,.zip" hidden><input id="paoSheetFile" type="file" accept="image/*" hidden></div>
   <p class="muted small" style="text-align:center">Polyglot Bible Studio · ${VERSION}</p>`;
   storageInfo();
   PGOffline.bind();
@@ -1610,6 +1610,8 @@ async function renderSettings(v) {
   $("#sImport").onclick = () => $("#pickBackup").click();
   $("#paoSettings").onclick=()=>{$("#paoOptions").hidden=!$("#paoOptions").hidden;};
   $("#paoEnabled").onchange=e=>{st.paoEnabled=e.target.checked;saveSettings().catch(()=>toast("Não consegui salvar."));};
+  $("#paoAtlas").onclick=()=>$("#paoAtlasFile").click();
+  $("#paoAtlasFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)previewAtlas(f);};
   $("#paoImport").onclick=()=>$("#paoFiles").click();
   $("#paoGrid").onclick=()=>$("#paoSheetFile").click();
   $("#paoFiles").onchange=e=>{const fs=[...e.target.files];e.target.value="";if(fs.length)importPao(fs);};
@@ -1667,7 +1669,7 @@ function readBtn(lang, book, chapter) {
   return `<button class="ghost readbtn${on ? " on" : ""}" onclick="toggleRead('${lang}','${k}')">${on ? "✅ Lido" : "◻︎ Marcar lido"}</button>`;
 }
 async function exportBackup() {
-  const data = { version: 1, created: new Date().toISOString(), settings: S.settings, playlists: S.playlists, marks: S.marks, readCh: S.readCh,
+  const data = { version: 1, created: new Date().toISOString(), settings: { ...S.settings, paoEnabled:false }, playlists: S.playlists, marks: S.marks, readCh: S.readCh,
     manual: S.tracks.filter(t => t.manual).map(t => ({ name: t.name, size: t.size, lang: t.lang, manual: t.manual })) };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
   const file = new File([blob], "polyglot-backup.json", { type: "application/json" });
@@ -1677,7 +1679,7 @@ async function exportBackup() {
 async function importBackup(file) {
   try {
     const d = JSON.parse(await file.text());
-    if (d.settings) S.settings = { ...S.settings, ...d.settings };
+    if (d.settings) S.settings = { ...S.settings, ...d.settings, paoEnabled:S.settings.paoEnabled === true };
     if (d.playlists) S.playlists = d.playlists;
     if (d.marks) S.marks = d.marks;
     if (d.readCh) { for (const [l, m] of Object.entries(d.readCh)) S.readCh[l] = { ...(S.readCh[l] || {}), ...m }; await DB.kvSet("readCh", S.readCh); }
@@ -1901,7 +1903,7 @@ function vocabClick(e) {
 }
 function vocabCard(p) {
   const open=S.openPl===p.id;
-  return '<details class="card pl vocab-pl" data-vpl="'+esc(p.id)+'" '+(open?'open':'')+'><summary class="row"><div class="grow"><b>'+esc(p.name)+'</b><div class="muted small">'+p.items.length+' itens · '+(p.officialLang?'Oficial':'Pessoal')+'</div>'+(p.officialLang?dailyBadge(p.officialLang):'')+'</div><button class="primary" data-vplay="'+esc(p.id)+'">▶︎</button><button data-vstop>■</button></summary>'+speedBar("vocabSpeed","Velocidade")+'<div class="vocab-list">'+p.items.map((it,i)=>'<div class="vocab-entry"><div class="row"><div class="grow"><div class="muted small">'+esc(Ref.label({book:it.book,chapter:it.chapter,verse:it.start}))+' · '+esc(LANG[it.lang]?.pt||it.lang)+'</div><div class="vocab-original" dir="auto">'+esc(it.word)+'</div><div class="vocab-translation">'+esc(it.translation||"Sem tradução")+'</div>'+paoHtml(it.start)+'</div><button data-vlisten="'+i+'">🔊</button><button data-vedit="'+i+'">✏️</button><button data-vdelete="'+i+'">✕</button></div></div>').join("")+(p.items.length?"":'<p class="muted">Toque nas palavras na Bíblia para adicioná-las.</p>')+'</div><div class="row"><label class="grow small"><input type="checkbox" data-vloop '+(p.loop?'checked':'')+'> Repetir playlist</label>'+(p.officialLang?'':'<button data-vrename>Renomear</button><button data-vremove>Apagar</button>')+'</div>'+moveButtons(p)+'</details>';
+  return '<details class="card pl vocab-pl" data-vpl="'+esc(p.id)+'" '+(open?'open':'')+'><summary class="row"><div class="grow"><b>'+esc(p.name)+'</b><div class="muted small">'+p.items.length+' itens · '+(p.officialLang?'Oficial':'Pessoal')+'</div>'+(p.officialLang?dailyBadge(p.officialLang):'')+'</div><button class="primary" data-vplay="'+esc(p.id)+'">▶︎</button><button data-vstop>■</button></summary>'+speedBar("vocabSpeed","Velocidade")+'<div class="vocab-list">'+p.items.map((it,i)=>'<div class="vocab-entry"><div class="row"><div class="grow"><div class="muted small">'+esc(Ref.label({book:it.book,chapter:it.chapter,verse:it.start}))+paoHtml(it.start)+' · '+esc(LANG[it.lang]?.pt||it.lang)+'</div><div class="vocab-original" dir="auto">'+esc(it.word)+'</div><div class="vocab-translation">'+esc(it.translation||"Sem tradução")+'</div></div><button data-vlisten="'+i+'">🔊</button><button data-vedit="'+i+'">✏️</button><button data-vdelete="'+i+'">✕</button></div></div>').join("")+(p.items.length?"":'<p class="muted">Toque nas palavras na Bíblia para adicioná-las.</p>')+'</div><div class="row"><label class="grow small"><input type="checkbox" data-vloop '+(p.loop?'checked':'')+'> Repetir playlist</label>'+(p.officialLang?'':'<button data-vrename>Renomear</button><button data-vremove>Apagar</button>')+'</div>'+moveButtons(p)+'</details>';
 }
 function bindVocabCards(v) {
   v.querySelectorAll("[data-vpl]").forEach(d=>{
@@ -1923,12 +1925,16 @@ function bindVocabCards(v) {
   });
 }
 S.paoNumbers=new Set(); S.paoUrls={};
-function paoHtml(n) { return S.settings.paoEnabled && S.paoNumbers.has(+n) ? '<div class="pao-photo" data-pao="'+(+n)+'" aria-label="Imagem pessoal do versículo '+(+n)+'"></div>' : ""; }
+function verseNumber(n) {
+  const photo = paoHtml(n), number = '<span class="n">'+esc(n)+'</span>';
+  return photo ? '<span style="display:inline-flex;align-items:center;vertical-align:middle;gap:2px;margin-inline-end:4px">'+number+photo+'</span>' : number;
+}
+function paoHtml(n) { return S.settings.paoEnabled === true && S.paoNumbers.has(+n) ? '<span style="display:inline-block;vertical-align:middle;line-height:0;margin-inline:2px" data-pao="'+(+n)+'" aria-label="Imagem pessoal do versículo '+(+n)+'"></span>' : ""; }
 async function hydratePao(root=document) {
   for(const box of root.querySelectorAll("[data-pao]")) {
     const n=+box.dataset.pao;if(box.querySelector("img"))continue;
     try {let u=S.paoUrls[n];if(!u){const b=await DB.get("blobs","pao:"+n);if(!b)continue;u=S.paoUrls[n] ||= URL.createObjectURL(b);}
-      if(!box.isConnected||!S.settings.paoEnabled)continue;const img=document.createElement("img");img.src=u;img.alt="Imagem "+n;img.loading="lazy";box.replaceChildren(img);
+      if(!box.isConnected||!S.settings.paoEnabled)continue;const img=document.createElement("img");img.src=u;img.style.cssText="display:block;width:33px;height:35px;object-fit:contain;border-radius:5px";img.alt="Imagem "+n;img.loading="lazy";box.replaceChildren(img);
     }catch(e){}
   }
 }
@@ -1944,6 +1950,59 @@ async function importPao(files) {
   for(const it of items){const match=it.name.match(/^0*(\d{1,3})\.(?:jpe?g|png|webp|gif|heic|heif)$/i);if(!match||+match[1]>999){bad++;continue;}try{await storePao(+match[1],await shrinkImage(await it.get()));count++;}catch(e){bad++;}}
   try{await DB.kvSet("paoNumbers",[...S.paoNumbers]);if(count){S.settings.paoEnabled=true;await saveSettings();}}catch(e){toast("Não consegui salvar o índice das fotos.");return;}
   render();toast(count+" fotos PAO importadas"+(bad?" · "+bad+" não reconhecidas (use nomes como 1.jpg)":"")+".",5000);
+}
+// Modelo em quatro blocos de 25, com a primeira linha de cada coluna embaixo.
+function atlasRect(n,w,h) {
+  const block=Math.floor((n-1)/25), i=(n-1)%25;
+  const col=(block>=2?5:0)+Math.floor(i/5);
+  const row=4-i%5, upper=block===1||block===2;
+  const x=[140,237,332,431,534,675,774,872,965,1060][col];
+  const y=(upper?[61,108,154,201,247]:[312,360,406,452,498])[row];
+  const height=(upper?[46,45,46,45,46]:[47,45,45,45,47])[row];
+  const width=[46,46,45,43,46,48,45,44,47,48][col];
+  return [x*w/1170,y*h/684,width*w/1170,height*h/684];
+}
+async function previewAtlas(file) {
+  const url=URL.createObjectURL(file), img=new Image();
+  try { img.src=url; await img.decode(); }
+  catch(e){toast("Não consegui abrir a folha. Use PNG ou JPEG.");return;}
+  finally {URL.revokeObjectURL(url);}
+  const w=img.naturalWidth,h=img.naturalHeight;
+  if(Math.abs(w/h-1170/684)>0.035){toast("Selecione a folha completa de 1 a 100, com margens e a linha das centenas.",6000);return;}
+  const sh=$("#sheet");sh.hidden=false;
+  sh.innerHTML=`<div class="panel"><h2>Conferir fotos de 1 a 100</h2>
+    <p class="small">Confira os recortes antes de salvar. As fotos com esses números serão substituídas neste aparelho. A linha de centenas fica de fora.</p>
+    <div id="atlasPreview" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;max-height:48vh;overflow:auto"></div>
+    <div class="row" style="margin-top:12px"><button class="primary grow" id="atlasSave">Salvar e ativar</button><button id="atlasClose">Cancelar</button></div></div>`;
+  const grid=$("#atlasPreview"), save=$("#atlasSave"), cancel=$("#atlasClose"), cells=[];
+  cancel.onclick=()=>hideProgress();
+  for(let n=1;n<=100;n++){
+    const box=document.createElement("div"), canvas=document.createElement("canvas");
+    const rect=atlasRect(n,w,h), scale=Math.min(1,180/Math.max(rect[2],rect[3]));
+    canvas.width=Math.max(1,Math.round(rect[2]*scale));canvas.height=Math.max(1,Math.round(rect[3]*scale));
+    canvas.getContext("2d").drawImage(img,...rect,0,0,canvas.width,canvas.height);
+    canvas.style.cssText="display:block;width:100%;height:48px;object-fit:contain;background:white;border-radius:5px";
+    box.style.textAlign="center";box.append(canvas,String(n));grid.append(box);cells.push(canvas);
+  }
+  save.onclick=async()=>{
+    save.disabled=cancel.disabled=true;
+    let count=0;
+    try {
+      for(const canvas of cells){
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+        if(!blob)throw Error("recorte");
+        await storePao(count+1,blob);count++;save.textContent=count+" / 100";
+      }
+      await DB.kvSet("paoNumbers",[...S.paoNumbers]);
+      const before=S.settings.paoEnabled;
+      S.settings.paoEnabled=true;
+      try{await saveSettings();}catch(e){S.settings.paoEnabled=before;throw e;}
+      toast("100 fotos salvas. Exibição ativada neste aparelho.");
+    }catch(e){
+      await DB.kvSet("paoNumbers",[...S.paoNumbers]).catch(()=>{});
+      toast("Falha ao salvar. Fotos gravadas: "+count+" de 100. Confira os ajustes e tente novamente.",6000);
+    }finally{hideProgress();render();}
+  };
 }
 function paoGrid(file) {
   const url=URL.createObjectURL(file), sh=$("#sheet");sh.hidden=false;
