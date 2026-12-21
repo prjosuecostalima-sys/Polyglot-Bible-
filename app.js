@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.8";
+const VERSION = "web 6.9";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -719,7 +719,7 @@ async function loadTrack(track) {
   if (P.url) URL.revokeObjectURL(P.url);
   P.url = URL.createObjectURL(blob);
   audio.src = P.url; P.loadedTrack = track.id;
-  audio.playbackRate = S.settings.speed; audio.defaultPlaybackRate = S.settings.speed;
+  audio.playbackRate = selectedSpeed("speed"); audio.defaultPlaybackRate = selectedSpeed("speed");
 }
 async function startItem(fromSelection) {
   stopGap();
@@ -739,7 +739,7 @@ async function startItem(fromSelection) {
     if (fromSelection && P.times && P.idx === 0) { const s = P.times[P.verse]; if (s != null) at = Math.max(0, s - 0.15); }
     await waitMeta(); audio.currentTime = at;
   } else return;
-  audio.playbackRate = S.settings.speed;
+  audio.playbackRate = selectedSpeed("speed");
   try { await audio.play(); } catch (e) { toast("Toque em ▶︎ para tocar."); }
   updateMedia();
 }
@@ -1235,6 +1235,37 @@ function updateStatus() {
 }
 async function resync() { const a = P.items && P.items[0]; if (P.kind !== "chapter" || !a) return; toast("Sincronizando…", 8000); P.times = await syncTrack(a); toast("Sincronizado."); render(); }
 
+const speeds = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 1, 1.1, 1.15, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 2];
+function selectedSpeed(key) {
+  return speeds.includes(S.settings[key]) ? S.settings[key] : 1;
+}
+function speedBar(key, title) {
+  const rate = selectedSpeed(key);
+  return `<div class="row" data-speed-bar="${key}" style="gap:5px;margin:7px 0">
+    <span class="grow small">${title}</span>
+    <button type="button" aria-label="Diminuir velocidade de ${title}" onclick="stepSpeed('${key}',-1)" style="min-width:40px;min-height:38px" ${rate===speeds[0]?'disabled':''}>−</button>
+    <select aria-label="Velocidade de ${title}" style="width:83px;padding:6px;font-size:16px" onchange="setSpeed('${key}',+this.value)">${speeds.map(v=>`<option value="${v}" ${v===rate?'selected':''}>${String(v).replace('.',',')}×</option>`).join('')}</select>
+    <button type="button" aria-label="Aumentar velocidade de ${title}" onclick="stepSpeed('${key}',1)" style="min-width:40px;min-height:38px" ${rate===speeds.at(-1)?'disabled':''}>+</button>
+  </div>`;
+}
+function stepSpeed(key, delta) {
+  setSpeed(key, speeds[speeds.indexOf(selectedSpeed(key))+delta]);
+}
+function setSpeed(key, rate) {
+  if (!['speed','vocabSpeed'].includes(key) || !speeds.includes(rate)) return;
+  S.settings[key] = rate;
+  if (key === 'speed') {
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+  }
+  document.querySelectorAll('[data-speed-bar="'+key+'"]').forEach(bar=>{
+    bar.querySelector('select').value=String(rate);
+    const buttons=bar.querySelectorAll('button');
+    buttons[0].disabled=rate===speeds[0];
+    buttons[1].disabled=rate===speeds.at(-1);
+  });
+  saveSettings().catch(()=>toast("Não consegui guardar a velocidade."));
+}
 function renderControls() {
   const c = $("#ctl"); updateStatus();
   if (!c) { renderMini(); renderCar(); return; }
@@ -1247,12 +1278,11 @@ function renderControls() {
       <button class="play" onclick="toggle()">${playing ? "❚❚" : "▶︎"}</button>
       ${isReadingView() ? `<button onclick="seekBy(10)" aria-label="Avançar 10 segundos">10↻</button>` : `<button onclick="stepVerse(1)" aria-label="Próximo versículo">▶︎</button>`}<button onclick="stepChapter(1)" aria-label="Próximo capítulo">⏭</button>
     </div>
-    <div class="opts" style="grid-template-columns:1fr 1fr">
-      <select id="oSpeed">${[0.6, 0.75, 0.85, 1, 1.15, 1.25, 1.5].map(v => `<option value="${v}"${v === S.settings.speed ? " selected" : ""}>⏩ ${v}×</option>`).join("")}</select>
+    ${speedBar("speed","Velocidade")}
+    <div class="opts" style="grid-template-columns:1fr">
       <select id="oGap">${[0, 1, 2, 3, 5].map(v => `<option value="${v}"${v === S.settings.gap ? " selected" : ""}>⏸ pausa ${v}s</option>`).join("")}</select>
     </div>`;
   if ($("#prog")) $("#prog").oninput = e => seekTo(+e.target.value);
-  $("#oSpeed").onchange = e => { S.settings.speed = +e.target.value; audio.playbackRate = S.settings.speed; saveSettings(); };
   $("#oGap").onchange = e => { S.settings.gap = +e.target.value; saveSettings(); };
   renderMini(); renderCar();
 }
@@ -1396,6 +1426,8 @@ function renderPlaylists(v) {
   for (const p of S.playlists.filter(p=>p.kind!=="vocabulary")) { const g = p.group || "Minhas playlists"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
   const sources = [...new Set(S.playlists.filter(p => p.source).map(p => p.source))];
   v.innerHTML = `<div class="row" style="margin:8px 0;flex-wrap:wrap"><button class="primary grow" id="plAdd">+ Nova</button><button class="grow" id="vocabNew">+ Vocabulário</button><button class="grow${S.settings.shuffle ? " primary" : ""}" onclick="toggleShuffle()">🔀 Aleatório: ${S.settings.shuffle ? "ligado" : "desligado"}</button><button class="grow" id="plImport">📥 Importar</button><button class="grow" id="plRecover">♻️ Recuperar</button></div>
+  ${speedBar("speed","Bíblia")}
+  ${speedBar("vocabSpeed","Vocabulário")}
   ${vocabLists().map(vocabCard).join("")}
   ${sources.map(src => `<div class="row small muted" style="margin:2px 4px">${esc(src)}: ${S.playlists.filter(p => p.source === src).length} playlists <span class="grow"></span><button class="ghost" data-rmsrc="${esc(src)}" style="color:var(--red)">Apagar todas</button></div>`).join("")}
   ${(() => {
@@ -1674,6 +1706,7 @@ function renderCar() {
     <div class="carTop"><span>${p ? esc(LANG[p.lang].pt) : ""}${reps !== 1 ? ` · <span style="color:var(--orange)">${P.repeatCount + 1}/${reps || "∞"}</span>` : ""}</span><button onclick="closeCar()">✕</button></div>
     <div class="carRef"><div class="r">${esc(curRef())}</div>${vt ? `<div class="vt${p && LANG[p.lang].rtl ? " rtl" : ""}">${esc(vt)}</div>` : ""}</div>
     <div class="carBtns"><button onclick="stepVerse(-1)">⏮</button><button class="play" onclick="toggle()">${!audio.paused || P.gapTimer ? "❚❚" : "▶︎"}</button><button onclick="stepVerse(1)">⏭</button></div>
+    ${speedBar("speed","Velocidade")}
     <div class="carSmall"><button onclick="stepChapter(-1)">Cap. ←</button><button onclick="cycleRepeat()">🔁 ${reps === 0 ? "∞" : reps + "×"}</button><button onclick="toggleMode()">${S.settings.mode === "chapter" ? "Capítulo" : S.settings.mode === "verse" ? "Versículo" : "Trecho"}</button><button onclick="stepChapter(1)">Cap. →</button></div>`;
 }
 function cycleRepeat() { const o = [1, 3, 5, 10, 0]; S.settings.repeats = o[(o.indexOf(S.settings.repeats) + 1) % o.length]; P.repeatCount = 0; saveSettings(); renderCar(); renderControls(); }
@@ -1781,7 +1814,7 @@ function vocabSpeak(items, loop = false) {
     if (!text) { speakItem(phase === 2 ? i + 1 : i, phase === 2 ? 0 : phase + 1); return; }
     const available = syn.getVoices(), voices = navigator.onLine ? available : available.filter(v => v.localService), voice = voices.find(v => v.lang.toLowerCase().replace("_","-") === locale.toLowerCase()) || voices.find(v => v.lang.toLowerCase().split(/[-_]/)[0] === locale.toLowerCase().split("-")[0]);
     if (!voice && (available.length || !navigator.onLine)) { stopVocab(); toast("Voz não instalada para " + locale + ". Confira os ajustes de voz do aparelho.", 5000); return; }
-    const u = new SpeechSynthesisUtterance(text); u.lang = locale; u.rate = phase ? 0.9 : 0.75;
+    const u = new SpeechSynthesisUtterance(text); u.lang = locale; u.rate = (phase ? 0.9 : 0.75) * selectedSpeed("vocabSpeed");
     if (voice) u.voice = voice;
     u.onend = () => { if (token === vocabSpeaking) speakItem(phase === 2 ? i + 1 : i, phase === 2 ? 0 : phase + 1); };
     u.onerror = () => { if (token === vocabSpeaking) toast("Não consegui gerar a voz de " + locale + ".", 5000); };
@@ -1820,6 +1853,7 @@ function openVocabWord(n, index, p) {
       '<div class="row" style="flex-wrap:wrap;margin:8px 0"><button id="vPrev">+ Palavra anterior</button><button id="vNext">+ Próxima palavra</button><button id="vReset">Só esta palavra</button></div>'+
       '<label class="label" for="vTranslation">Tradução em inglês (editável)</label><input id="vTranslation" type="text" autocomplete="off" placeholder="Digite ou corrija a tradução"><div class="muted small" id="vSuggest"></div>'+
       '<div class="row" style="margin-top:10px"><button id="vListen">🔊 Ouvir</button><button id="vNew">+ Criar playlist</button></div>'+
+      speedBar("vocabSpeed","Velocidade")+
       (lists.length ? '<label class="label" for="vList">Minha playlist</label><select id="vList">'+lists.map(l=>'<option value="'+esc(l.id)+'"'+(l.id===preferred?' selected':'')+'>'+esc(l.name)+(l.officialLang?' · Oficial':' · Pessoal')+'</option>').join("")+'</select>' : '<p class="muted small">Crie sua primeira playlist de palavras.</p>')+
       '<div class="row" style="margin-top:12px"><button class="primary grow" id="vAdd" '+(lists.length?'':'disabled')+'>+ Adicionar à playlist</button><button id="vClose">Fechar</button></div></div>';
     $("#vList").onchange = e => { destination = e.target.value; };
@@ -1867,7 +1901,7 @@ function vocabClick(e) {
 }
 function vocabCard(p) {
   const open=S.openPl===p.id;
-  return '<details class="card pl vocab-pl" data-vpl="'+esc(p.id)+'" '+(open?'open':'')+'><summary class="row"><div class="grow"><b>'+esc(p.name)+'</b><div class="muted small">'+p.items.length+' itens · '+(p.officialLang?'Oficial':'Pessoal')+'</div>'+(p.officialLang?dailyBadge(p.officialLang):'')+'</div><button class="primary" data-vplay="'+esc(p.id)+'">▶︎</button><button data-vstop>■</button></summary><div class="vocab-list">'+p.items.map((it,i)=>'<div class="vocab-entry"><div class="row"><div class="grow"><div class="muted small">'+esc(Ref.label({book:it.book,chapter:it.chapter,verse:it.start}))+' · '+esc(LANG[it.lang]?.pt||it.lang)+'</div><div class="vocab-original" dir="auto">'+esc(it.word)+'</div><div class="vocab-translation">'+esc(it.translation||"Sem tradução")+'</div>'+paoHtml(it.start)+'</div><button data-vlisten="'+i+'">🔊</button><button data-vedit="'+i+'">✏️</button><button data-vdelete="'+i+'">✕</button></div></div>').join("")+(p.items.length?"":'<p class="muted">Toque nas palavras na Bíblia para adicioná-las.</p>')+'</div><div class="row"><label class="grow small"><input type="checkbox" data-vloop '+(p.loop?'checked':'')+'> Repetir playlist</label>'+(p.officialLang?'':'<button data-vrename>Renomear</button><button data-vremove>Apagar</button>')+'</div>'+moveButtons(p)+'</details>';
+  return '<details class="card pl vocab-pl" data-vpl="'+esc(p.id)+'" '+(open?'open':'')+'><summary class="row"><div class="grow"><b>'+esc(p.name)+'</b><div class="muted small">'+p.items.length+' itens · '+(p.officialLang?'Oficial':'Pessoal')+'</div>'+(p.officialLang?dailyBadge(p.officialLang):'')+'</div><button class="primary" data-vplay="'+esc(p.id)+'">▶︎</button><button data-vstop>■</button></summary>'+speedBar("vocabSpeed","Velocidade")+'<div class="vocab-list">'+p.items.map((it,i)=>'<div class="vocab-entry"><div class="row"><div class="grow"><div class="muted small">'+esc(Ref.label({book:it.book,chapter:it.chapter,verse:it.start}))+' · '+esc(LANG[it.lang]?.pt||it.lang)+'</div><div class="vocab-original" dir="auto">'+esc(it.word)+'</div><div class="vocab-translation">'+esc(it.translation||"Sem tradução")+'</div>'+paoHtml(it.start)+'</div><button data-vlisten="'+i+'">🔊</button><button data-vedit="'+i+'">✏️</button><button data-vdelete="'+i+'">✕</button></div></div>').join("")+(p.items.length?"":'<p class="muted">Toque nas palavras na Bíblia para adicioná-las.</p>')+'</div><div class="row"><label class="grow small"><input type="checkbox" data-vloop '+(p.loop?'checked':'')+'> Repetir playlist</label>'+(p.officialLang?'':'<button data-vrename>Renomear</button><button data-vremove>Apagar</button>')+'</div>'+moveButtons(p)+'</details>';
 }
 function bindVocabCards(v) {
   v.querySelectorAll("[data-vpl]").forEach(d=>{
