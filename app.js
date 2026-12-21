@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.6";
+const VERSION = "web 6.8";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1129,6 +1129,7 @@ function renderStudy(v) {
     <div class="status" id="status" hidden>${esc(statusLine(p))}</div>
     ${syncNote}
     <div id="ctl"></div>
+    ${dailyBadge(lang)}
     <div style="margin-top:10px">${langChips(lang)}</div>
     <div class="row" style="gap:6px;margin-top:10px">
       <div class="seg grow" id="mode">
@@ -1215,6 +1216,7 @@ function renderReading(v, lang, book, chapter) {
     <div class="row" style="align-items:center"><div class="grow"><div class="readref">${esc(Books.name(book))} ${chapter}</div><div class="muted small">${esc(LANG[lang].pt)} · ${esc(ed ? ed.name : "sem texto")}${tr && T ? " → " + esc(tr.id === "eng_brenton" ? "Brenton" : tr.id === "por_nvi" ? "NVI" : "BSB") : ""}</div></div>
       <div style="text-align:right"><button class="ghost" onclick="setTab('chapters')">Trocar</button>${readBtn(lang, book, chapter)}</div></div>
     ${a ? (p ? `<div id="ctl"></div>` : `<button class="primary" style="width:100%;margin-top:8px" onclick="openPassage('${lang}','${book}',${chapter},null,null,{autoplay:true})">▶︎ Ouvir ${esc(Books.name(book))} ${chapter}</button>`) : `<div class="muted small" style="margin-top:6px">⚠️ sem áudio deste capítulo em ${esc(LANG[lang].pt)}</div>`}
+    ${dailyBadge(lang)}
   </div>
   <div style="margin-top:10px">${langChips(lang)}</div>
   ${trNote}
@@ -1409,7 +1411,7 @@ function renderPlaylists(v) {
     }).join("");
   })()}`;
   $("#plAdd").onclick = () => { const n = prompt("Nome da playlist:"); if (n) { S.playlists.push({ id: uid(), name: n, items: [] }); savePlaylists(); render(); } };
-  $("#vocabNew").onclick = async () => { const name=prompt("Nome da playlist de vocabulário:");if(name?.trim()){const p={id:uid(),name:name.trim(),kind:"vocabulary",items:[]};S.playlists.push(p);S.openPl=p.id;try{await savePlaylists();S.settings.vocabList=p.id;await saveSettings();render();}catch(e){toast("Não consegui salvar.");}} };
+  $("#vocabNew").onclick = async () => { const name=prompt("Nome da playlist de vocabulário:");if(name?.trim()){const p={id:uid(),name:name.trim(),kind:"vocabulary",items:[]};S.playlists.push(p);S.openPl=p.id;try{await savePlaylists();render();}catch(e){toast("Não consegui salvar.");}} };
   bindVocabCards(v);
   $("#plImport").onclick = () => $("#pickPlaylists").click();
   $("#plRecover").onclick = () => recoverPlaylists();
@@ -1690,7 +1692,81 @@ function vocabWords(text, heb, form) {
   return String(text).replace(heb ? /[^\s־]+־?|\s+/g : /\S+|\s+/g, tok => /^\s+$/.test(tok) ? tok :
     vocabSpan(tok, i++, "", form && vocabText(tok) === vocabText(form) ? " study" : ""));
 }
-const vocabLists = () => S.playlists.filter(p => p.kind === "vocabulary");
+const officialId = lang => "vocab-official-" + lang;
+function vocabLists() {
+  const lists = S.playlists.filter(p => p.kind === "vocabulary");
+  const official = LANGS.map(({id, pt}) => {
+    const key = officialId(id);
+    let list = lists.find(l => l.id === key);
+    if (!list) {
+      list = {id:key, kind:"vocabulary", items:[]};
+      S.playlists.push(list);
+    }
+    list.officialLang = id;
+    list.name = "Palavras de " + pt;
+    return list;
+  });
+  return [...official, ...lists.filter(l => !official.includes(l))];
+}
+function vocabDay(now = new Date()) {
+  return [now.getFullYear(), now.getMonth()+1, now.getDate()].join("-");
+}
+function dailyWords(lang, day = vocabDay()) {
+  const record = S.playlists.find(p => p.id === officialId(lang))?.dailyWords;
+  return record?.day === day ? record.count : 0;
+}
+function dailyLabel(lang) {
+  const n = dailyWords(lang);
+  return LANG[lang].pt + " · Hoje: " + n + (n === 1 ? " palavra" : " palavras");
+}
+function dailyBadge(lang) {
+  return '<div class="small" style="margin-top:5px;font-weight:600" aria-live="polite" data-daily-lang="'+esc(lang)+'">'+esc(dailyLabel(lang))+'</div>';
+}
+function refreshDailyWords() {
+  document.querySelectorAll("[data-daily-lang]").forEach(el => {
+    const label = dailyLabel(el.dataset.dailyLang);
+    if (el.textContent !== label) el.textContent = label;
+  });
+}
+let dailyTimer;
+function scheduleDailyWords() {
+  clearTimeout(dailyTimer);
+  refreshDailyWords();
+  const now = new Date(), tomorrow = new Date(now);
+  tomorrow.setHours(24,0,0,0);
+  dailyTimer = setTimeout(scheduleDailyWords, tomorrow - now + 50);
+}
+document.addEventListener("visibilitychange", scheduleDailyWords);
+window.addEventListener("pageshow", scheduleDailyWords);
+scheduleDailyWords();
+function vocabTargets(lang) {
+  return vocabLists().filter(l => !l.officialLang || l.officialLang === lang);
+}
+function moveButtons(p) {
+  if (p.officialLang) return "";
+  return LANGS.map(({id,pt}) => {
+    const count = p.items.filter(it => it.lang === id).length;
+    return count ? '<button class="small" data-move-lang="'+id+'">Mover para Palavras de '+esc(pt)+' ('+count+')</button>' : "";
+  }).join("");
+}
+async function moveVocabulary(p, lang) {
+  const dest = vocabLists().find(l => l.officialLang === lang);
+  if (!dest || p.officialLang) return;
+  const items = p.items.filter(it => it.lang === lang);
+  if (!items.length || !confirm('Mover '+items.length+' de “'+p.name+'” para “'+dest.name+'”? As demais palavras ficam onde estão.')) return;
+  const original = p.items, previous = dest.items;
+  stopVocab();
+  p.items = original.filter(it => it.lang !== lang);
+  dest.items = previous.concat(items);
+  try { await savePlaylists(); }
+  catch (err) {
+    p.items = original; dest.items = previous;
+    toast("Não consegui salvar a mudança."); return;
+  }
+  S.openPl = dest.id;
+  render();
+  toast(items.length+" em "+dest.name);
+}
 let vocabSpeaking = 0;
 function stopVocab() { vocabSpeaking++; if (window.speechSynthesis) window.speechSynthesis.cancel(); }
 function vocabSpeak(items, loop = false) {
@@ -1734,17 +1810,19 @@ function openVocabWord(n, index, p) {
   const toks = vocabTokens(t, ed.id === "heb_wlc"), word = vocabText(toks[index] || ""); if (!word) return;
   pause(); stopVocab();
   const sh = $("#sheet"); sh.hidden = false;
+  let destination = officialId(p.lang);
   let selected = [index], request = 0, changed = false, edited = "";
   const item = () => ({ lang:p.lang, book:p.book, chapter:p.chapter, start:n, end:n, edition:ed.id, word:selected.map(i=>vocabText(toks[i])).join(" "), translation:"", indexes:[...selected] });
   const label = () => Ref.label({book:p.book,chapter:p.chapter,verse:n});
   function draw() {
-    const it = item(), lists = vocabLists(), preferred = S.settings.vocabList;
+    const it = item(), lists = vocabTargets(p.lang), preferred = destination;
     sh.innerHTML = '<div class="panel"><h2>Vocabulário · '+esc(label())+'</h2><div class="vocab-original" dir="auto">'+esc(it.word)+'</div>'+
       '<div class="row" style="flex-wrap:wrap;margin:8px 0"><button id="vPrev">+ Palavra anterior</button><button id="vNext">+ Próxima palavra</button><button id="vReset">Só esta palavra</button></div>'+
       '<label class="label" for="vTranslation">Tradução em inglês (editável)</label><input id="vTranslation" type="text" autocomplete="off" placeholder="Digite ou corrija a tradução"><div class="muted small" id="vSuggest"></div>'+
       '<div class="row" style="margin-top:10px"><button id="vListen">🔊 Ouvir</button><button id="vNew">+ Criar playlist</button></div>'+
-      (lists.length ? '<label class="label" for="vList">Minha playlist</label><select id="vList">'+lists.map(l=>'<option value="'+esc(l.id)+'"'+(l.id===preferred?' selected':'')+'>'+esc(l.name)+'</option>').join("")+'</select>' : '<p class="muted small">Crie sua primeira playlist de palavras.</p>')+
+      (lists.length ? '<label class="label" for="vList">Minha playlist</label><select id="vList">'+lists.map(l=>'<option value="'+esc(l.id)+'"'+(l.id===preferred?' selected':'')+'>'+esc(l.name)+(l.officialLang?' · Oficial':' · Pessoal')+'</option>').join("")+'</select>' : '<p class="muted small">Crie sua primeira playlist de palavras.</p>')+
       '<div class="row" style="margin-top:12px"><button class="primary grow" id="vAdd" '+(lists.length?'':'disabled')+'>+ Adicionar à playlist</button><button id="vClose">Fechar</button></div></div>';
+    $("#vList").onchange = e => { destination = e.target.value; };
     const input = $("#vTranslation"); input.value=edited;
     input.oninput=()=>{ changed=true; edited=input.value; };
     const ticket=++request;
@@ -1758,10 +1836,26 @@ function openVocabWord(n, index, p) {
     $("#vReset").onclick=()=>{selected=[index];reset();};
     $("#vListen").onclick=()=>vocabSpeak([{...it,translation:input.value.trim()}]);
     $("#vClose").onclick=()=>{request++;stopVocab();hideProgress();};
-    $("#vNew").onclick=async()=>{const name=prompt("Nome da playlist de vocabulário:");if(!name?.trim())return; const pl={id:uid(),name:name.trim(),kind:"vocabulary",items:[]};S.playlists.push(pl);try{await savePlaylists();S.settings.vocabList=pl.id;await saveSettings();draw();}catch(e){toast("Não consegui salvar a playlist.");}};
-    $("#vAdd").onclick=async()=>{const pl=vocabLists().find(l=>l.id===$("#vList").value); if(!pl)return;
+    $("#vNew").onclick=async()=>{const name=prompt("Nome da playlist de vocabulário:");if(!name?.trim())return; const pl={id:uid(),name:name.trim(),kind:"vocabulary",items:[]};S.playlists.push(pl);try{await savePlaylists();destination=pl.id;draw();}catch(e){toast("Não consegui salvar a playlist.");}};
+    $("#vAdd").onclick=async()=>{const pl=vocabTargets(p.lang).find(l=>l.id===$("#vList").value); if(!pl)return;
       const entry={...item(),translation:input.value.trim()}; if(pl.items.some(x=>x.edition===entry.edition&&x.book===entry.book&&x.chapter===entry.chapter&&x.start===entry.start&&JSON.stringify(x.indexes)===JSON.stringify(entry.indexes))){toast("Esta palavra já está na playlist.");return;}
-      $("#vAdd").disabled=true;pl.items.push(entry);try{await savePlaylists();S.settings.vocabList=pl.id;saveSettings().catch(()=>{});request++;stopVocab();hideProgress();toast("Adicionado a "+pl.name);}catch(e){pl.items.pop();$("#vAdd").disabled=false;toast("Não consegui salvar a palavra.");}
+      const button = $("#vAdd");
+      if (button.disabled) return;
+      button.disabled = true;
+      const official = vocabLists().find(l => l.officialLang === entry.lang);
+      const previous = official.dailyWords, day = vocabDay();
+      const count = entry.word.trim().split(/\s+/).filter(Boolean).length;
+      official.dailyWords = { day, count: dailyWords(entry.lang, day) + count };
+      pl.items.push(entry);
+      try { await savePlaylists(); }
+      catch(e) {
+        pl.items = pl.items.filter(it => it !== entry);
+        official.dailyWords = previous;
+        button.disabled = false;
+        refreshDailyWords();
+        toast("Não consegui salvar a palavra."); return;
+      }
+      request++;stopVocab();hideProgress();refreshDailyWords();toast("Adicionado a "+pl.name);
     };
   }
   draw();
@@ -1773,7 +1867,7 @@ function vocabClick(e) {
 }
 function vocabCard(p) {
   const open=S.openPl===p.id;
-  return '<details class="card pl vocab-pl" data-vpl="'+esc(p.id)+'" '+(open?'open':'')+'><summary class="row"><div class="grow"><b>'+esc(p.name)+'</b><div class="muted small">'+p.items.length+' palavras · Vocabulário</div></div><button class="primary" data-vplay="'+esc(p.id)+'">▶︎</button><button data-vstop>■</button></summary><div class="vocab-list">'+p.items.map((it,i)=>'<div class="vocab-entry"><div class="row"><div class="grow"><div class="muted small">'+esc(Ref.label({book:it.book,chapter:it.chapter,verse:it.start}))+' · '+esc(LANG[it.lang]?.pt||it.lang)+'</div><div class="vocab-original" dir="auto">'+esc(it.word)+'</div><div class="vocab-translation">'+esc(it.translation||"Sem tradução")+'</div>'+paoHtml(it.start)+'</div><button data-vlisten="'+i+'">🔊</button><button data-vedit="'+i+'">✏️</button><button data-vdelete="'+i+'">✕</button></div></div>').join("")+(p.items.length?"":'<p class="muted">Toque nas palavras na Bíblia para adicioná-las.</p>')+'</div><div class="row"><label class="grow small"><input type="checkbox" data-vloop '+(p.loop?'checked':'')+'> Repetir playlist</label><button data-vrename>Renomear</button><button data-vremove>Apagar</button></div></details>';
+  return '<details class="card pl vocab-pl" data-vpl="'+esc(p.id)+'" '+(open?'open':'')+'><summary class="row"><div class="grow"><b>'+esc(p.name)+'</b><div class="muted small">'+p.items.length+' itens · '+(p.officialLang?'Oficial':'Pessoal')+'</div>'+(p.officialLang?dailyBadge(p.officialLang):'')+'</div><button class="primary" data-vplay="'+esc(p.id)+'">▶︎</button><button data-vstop>■</button></summary><div class="vocab-list">'+p.items.map((it,i)=>'<div class="vocab-entry"><div class="row"><div class="grow"><div class="muted small">'+esc(Ref.label({book:it.book,chapter:it.chapter,verse:it.start}))+' · '+esc(LANG[it.lang]?.pt||it.lang)+'</div><div class="vocab-original" dir="auto">'+esc(it.word)+'</div><div class="vocab-translation">'+esc(it.translation||"Sem tradução")+'</div>'+paoHtml(it.start)+'</div><button data-vlisten="'+i+'">🔊</button><button data-vedit="'+i+'">✏️</button><button data-vdelete="'+i+'">✕</button></div></div>').join("")+(p.items.length?"":'<p class="muted">Toque nas palavras na Bíblia para adicioná-las.</p>')+'</div><div class="row"><label class="grow small"><input type="checkbox" data-vloop '+(p.loop?'checked':'')+'> Repetir playlist</label>'+(p.officialLang?'':'<button data-vrename>Renomear</button><button data-vremove>Apagar</button>')+'</div>'+moveButtons(p)+'</details>';
 }
 function bindVocabCards(v) {
   v.querySelectorAll("[data-vpl]").forEach(d=>{
@@ -1785,6 +1879,11 @@ function bindVocabCards(v) {
     d.querySelectorAll("[data-vedit]").forEach(b=>b.onclick=async()=>{const it=p.items[+b.dataset.vedit], t=prompt("Tradução em inglês:",it.translation);if(t===null)return;const old=it.translation;it.translation=t.trim();try{await savePlaylists();S.openPl=p.id;render();}catch(e){it.translation=old;toast("Não consegui salvar.");}});
     d.querySelectorAll("[data-vdelete]").forEach(b=>b.onclick=async()=>{const i=+b.dataset.vdelete,removed=p.items.splice(i,1);try{await savePlaylists();S.openPl=p.id;render();}catch(e){p.items.splice(i,0,...removed);toast("Não consegui salvar.");}});
     d.querySelector("[data-vloop]").onchange=e=>{p.loop=e.target.checked;savePlaylists().catch(()=>toast("Não consegui salvar."));};
+    if (p.officialLang) return;
+    d.querySelectorAll("[data-move-lang]").forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await moveVocabulary(p, b.dataset.moveLang); } finally { b.disabled = false; }
+    });
     d.querySelector("[data-vrename]").onclick=()=>{const n=prompt("Novo nome:",p.name);if(n?.trim()){p.name=n.trim();savePlaylists().then(render).catch(()=>toast("Não consegui salvar."));}};
     d.querySelector("[data-vremove]").onclick=()=>{if(!confirm("Apagar a playlist "+p.name+"?"))return;stopVocab();(S.deletedPl ||= new Set()).add(p.id);S.playlists=S.playlists.filter(x=>x!==p);savePlaylists().then(render).catch(()=>toast("Não consegui salvar."));};
   });
