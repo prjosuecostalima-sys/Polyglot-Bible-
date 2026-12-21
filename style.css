@@ -238,3 +238,55 @@ ul.list li.done b { opacity: .75; }
 
 /* Vocabulário pessoal e PAO */
 .vocab-word{cursor:pointer;border-radius:4px}.vocab-word:active,.vocab-word:focus-visible{background:var(--hl);outline:1px solid var(--accent)}.vocab-original{font-size:1.35rem;font-weight:600;overflow-wrap:anywhere}.vocab-translation{color:var(--text);overflow-wrap:anywhere}.vocab-entry{border-bottom:1px solid var(--line);padding:12px 0}.vocab-entry .row{align-items:flex-start}.vocab-entry button{padding:7px}.pao-photo{display:block;margin:6px 0 5px;line-height:0}.pao-photo img{max-width:96px;max-height:96px;border-radius:8px;object-fit:contain}.nowv .pao-photo img{max-width:140px;max-height:140px}.pao-grid-preview{position:relative;line-height:0;margin:8px 0}.pao-grid-preview img{width:100%;max-height:55vh;object-fit:fill}.pao-grid-preview #paoOverlay{position:absolute;inset:0;display:grid;pointer-events:none}.pao-grid-preview #paoOverlay span{border:1px solid #30baff88;font-size:9px;line-height:1;color:white;background:#0002;text-shadow:0 0 2px #000;text-align:center}.vocab-pl summary button{flex-shrink:0}
+
+/* Leitura: reservar mais altura para os versículos. */
+.readtop { padding-block: 2px 5px; }
+.readtop .chphoto img { max-height: 19vh; object-fit: contain; }
+.readtop .readref { font-size: 19px; line-height: 1.2; }
+.readtop > .row > .grow .small { font-size: 12px; }
+.readtop > .row > div:last-child { display:flex; align-items:center; gap:3px; flex-shrink:0; }
+.readtop > .row button.ghost { margin:0; font-size:13px; padding:5px 6px; min-height:34px; }
+.readtop > button.primary { padding-block:6px; margin-top:4px !important; }
+.readtop #ctl { display:contents; }
+.readtop #ctl > .progress {
+  grid-area:3 / 1 / 4 / -1; width:calc(100% - 88px); min-width:0;
+  margin:0 44px; height:24px;
+}
+.readtop #ctl > .progress + .row {
+  grid-area:3 / 1 / 4 / -1; pointer-events:none;
+  font-size:11px; font-variant-numeric:tabular-nums;
+}
+.readtop #ctl .controls { grid-area:4 / 1 / 5 / -1; margin:0; gap:5px; }
+.readtop #ctl .controls button {
+  min-width:0; height:38px; padding:0; font-size:17px; line-height:1; border-radius:9px;
+}
+.readtop #ctl .controls .play { font-size:19px; }
+.readtop #ctl [data-speed-bar] {
+  grid-area:5 / 2; gap:3px !important; margin:0 !important;
+}
+.readtop #ctl [data-speed-bar] > span { display:none; }
+.readtop #ctl [data-speed-bar] button {
+  min-width:36px !important; min-height:35px !important;
+  padding:0; font-size:17px; border-radius:8px;
+}
+.readtop #ctl [data-speed-bar] select {
+  width:76px !important; height:35px; padding:3px 4px !important; border-radius:8px;
+}
+.readtop {
+  display:grid; grid-template-columns:minmax(0,1fr) auto;
+  align-items:center; gap:3px 6px;
+}
+.readtop > .chphoto { grid-area:1 / 1 / 2 / -1; margin:0; }
+.readtop > .row { grid-area:2 / 1 / 3 / -1; }
+.readtop > button, .readtop > .muted { grid-column:1 / -1; }
+.readtop > [data-daily-lang] { grid-column:1 / -1; }
+.readtop #ctl + [data-daily-lang] {
+  grid-area:5 / 1; margin:0 !important; font-size:12px; line-height:1.25;
+}
+@media (max-width:359px) {
+  .readtop > .row > div:last-child { flex-direction:column; gap:0; }
+  .readtop > .row button.ghost { min-height:30px; padding:3px 5px; }
+}
+@media (max-height:500px) {
+  .readtop { position:static; }
+}
