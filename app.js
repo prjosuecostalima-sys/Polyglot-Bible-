@@ -1,7 +1,7 @@
 // Polyglot Bible Studio — versão web (PWA). Áudios guardados no próprio iPhone (IndexedDB).
 'use strict';
 
-const VERSION = "web 6.10";
+const VERSION = "web 6.11";
 const LANGS = [
   { id: "Greek", pt: "Grego" }, { id: "Hebrew", pt: "Hebraico", rtl: true }, { id: "Latin", pt: "Latim" },
   { id: "German", pt: "Alemão" }, { id: "French", pt: "Francês" }, { id: "Spanish", pt: "Espanhol" }, { id: "English", pt: "Inglês" }];
@@ -1466,6 +1466,23 @@ function renderPlaylists(v) {
   v.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const p = S.playlists.find(x => x.id === b.dataset.rm); if (confirm(`Apagar a playlist "${p.name}"?`)) { if (p.builtin) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), p.id]; saveSettings(); } (S.deletedPl ||= new Set()).add(p.id); S.playlists = S.playlists.filter(x => x !== p); savePlaylists(); render(); } });
   v.querySelectorAll("[data-rmsrc]").forEach(b => b.onclick = () => { const src = b.dataset.rmsrc; const n = S.playlists.filter(p => p.source === src).length; if (confirm(`Apagar as ${n} playlists de "${src}"?`)) { S.settings.hiddenBuiltin = [...(S.settings.hiddenBuiltin || []), ...S.playlists.filter(p => p.source === src && p.builtin).map(p => p.id)]; saveSettings(); S.playlists.filter(p => p.source === src).forEach(p => (S.deletedPl ||= new Set()).add(p.id)); S.playlists = S.playlists.filter(p => p.source !== src); savePlaylists(); render(); } });
 }
+// Deriva as listas da tabela original, mantendo a ordem dos casos e números.
+function participlesByGender(playlists) {
+  const result = [];
+  for (const p of playlists) {
+    const title = p.name.split(/ \(| — /)[0].replace("Particípio Particípio", "Particípio");
+    for (const [tag, label] of [["masc.", "Masculino"], ["fem.", "Feminino"], ["neutro", "Neutro"]]) {
+      const items = p.items.filter(item => item.note?.split(" — ")[0].endsWith(" " + tag));
+      if (items.length) result.push({
+        ...p, id: p.id + "-" + tag.slice(0, 1),
+        group: "Gramática grega · Particípios por gênero",
+        name: title + " · " + label, items
+      });
+    }
+  }
+  return result;
+}
+
 // Playlists que vêm com o site (gramática): entram sozinhas e se atualizam; apagadas pelo usuário não voltam
 async function loadBuiltinPlaylists() {
   try {
@@ -1474,6 +1491,7 @@ async function loadBuiltinPlaylists() {
     let changed = 0;
     for (const f of idx.files) {
       const d = await (await fetch("playlists/" + f, { cache: "no-cache" })).json();
+      if (f === "participios.json") d.playlists.push(...participlesByGender(d.playlists));
       for (const p of d.playlists) {
         if (hidden.has(p.id)) continue;
         const i = S.playlists.findIndex(x => x.id === p.id);

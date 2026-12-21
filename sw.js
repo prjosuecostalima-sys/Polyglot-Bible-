@@ -1,5 +1,5 @@
 // Service worker restrito ao escopo deste app. Não remove dados de outros PWAs.
-const SHELL = "pg-shell-v14", DATA = "pg-offline-cfb1d4d52a", LEGACY = "pg-texts-v2";
+const SHELL = "pg-shell-v15", DATA = "pg-offline-cfb1d4d52a", LEGACY = "pg-texts-v2";
 const FILES = ["./","index.html","app.js","books.js","i18n.js","db.js","opfs-worker.js","align.js","zip.js","offline.js","offline-manifest.json","style.css","manifest.webmanifest","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","texts/index.json","texts/difficulty.json","texts/verse_times_auto.json","playlists/index.json"];
 const root = new URL(self.registration.scope);
 self.addEventListener("install", e => e.waitUntil((async () => {
